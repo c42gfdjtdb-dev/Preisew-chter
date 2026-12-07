@@ -1,1 +1,117 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Produkte, Preise und Preisverläufe verwalten.">
+  <title>PreisWächter</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="PreisWächter Startseite">
+      <span class="brand-icon">€</span>
+      <span>PreisWächter</span>
+    </a>
+    <p class="topbar-note">Deine Produkte. Deine Preisübersicht.</p>
+  </header>
 
+  <div class="layout">
+    <aside class="sidebar">
+      <section>
+        <div class="section-heading">
+          <h2>Kategorien</h2>
+        </div>
+
+        <nav id="categoryList" class="category-list" aria-label="Produktkategorien"></nav>
+
+        <form id="categoryForm" class="category-form">
+          <label for="categoryName">Kategorie hinzufügen</label>
+          <div class="inline-form">
+            <input id="categoryName" type="text" maxlength="40"
+                   placeholder="z. B. Computer" required>
+            <button type="submit" class="icon-button" aria-label="Kategorie hinzufügen">+</button>
+          </div>
+        </form>
+      </section>
+
+      <p class="storage-note">
+        Produkte und Preisverläufe werden in diesem Browser gespeichert.
+      </p>
+    </aside>
+
+    <main class="main-content">
+      <section class="page-heading">
+        <div>
+          <p class="eyebrow">PREISVERGLEICH</p>
+          <h1>Meine Produkte</h1>
+          <p class="muted">Behalte Produkte, Links und Preisentwicklungen im Blick.</p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Produkt hinzufügen</h2>
+        <form id="productForm" class="product-form">
+          <div class="form-field">
+            <label for="productName">Produktname</label>
+            <input id="productName" type="text" maxlength="100"
+                   placeholder="z. B. Kopfhörer Modell X" required>
+          </div>
+
+          <div class="form-field">
+            <label for="productUrl">Produkt-URL</label>
+            <input id="productUrl" type="url" placeholder="https://shop.de/produkt"
+                   required>
+          </div>
+
+          <div class="form-field">
+            <label for="productCategory">Kategorie</label>
+            <select id="productCategory" required></select>
+          </div>
+
+          <div class="form-field">
+            <label for="productPrice">Aktueller Preis (€), optional</label>
+            <input id="productPrice" type="number" min="0" step="0.01"
+                   placeholder="z. B. 99,99">
+          </div>
+
+          <button type="submit" class="primary-button">Produkt speichern</button>
+        </form>
+      </section>
+
+      <section class="panel">
+        <div class="section-heading product-heading">
+          <div>
+            <h2>Produktliste</h2>
+            <p id="productCount" class="muted small-text"></p>
+          </div>
+        </div>
+        <div id="productList" class="product-list"></div>
+        <p id="emptyProducts" class="empty-state" hidden>
+          Noch keine Produkte. Füge oben dein erstes Produkt hinzu.
+        </p>
+      </section>
+
+      <section class="panel chart-panel">
+        <div class="section-heading">
+          <div>
+            <h2>Preisentwicklung</h2>
+            <p id="chartSubtitle" class="muted small-text">
+              Wähle ein Produkt aus der Liste.
+            </p>
+          </div>
+        </div>
+        <div id="chartContainer" class="chart-container">
+          <p class="empty-state">Noch keine Preisdaten vorhanden.</p>
+        </div>
+      </section>
+
+      <footer class="footer">
+        PreisWächter speichert Daten lokal in deinem Browser. Das ist kein
+        automatischer Shop-Crawler.
+      </footer>
+    </main>
+  </div>
+</body>
+</html>
