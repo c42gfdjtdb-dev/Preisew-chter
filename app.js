@@ -232,7 +232,7 @@ async function findProductImage(product) {
   renderProducts();
 
   try {
-    const lookupUrl = `${IMAGE_LOOKUP_ENDPOINT}?url=${encodeURIComponent(product.url)}&data=image.url`;
+    const lookupUrl = `${IMAGE_LOOKUP_ENDPOINT}?url=${encodeURIComponent(product.url)}`;
     const response = await fetch(lookupUrl, {
       headers: { Accept: "application/json" }
     });
