@@ -101,9 +101,9 @@ function renderProducts() {
     const price = latestPrice(p);
     let image = p.imageUrl
       ? `<img class="product-image" src="${esc(p.imageUrl)}" alt="${esc(p.name)}" loading="lazy" referrerpolicy="no-referrer"><div class="product-image-placeholder" hidden>Kein Bild verfügbar</div>`
-      : `<div class="product-image-placeholder">${p.imageLoading || p.imageQueued ? "Bild wird gesucht …" : `Kein Bild gefunden<br><button type="button" class="retry-image-button" data-action="retry-image" data-id="${esc(p.id)}">↻ Erneut suchen</button>`}</div>`;
+      : `<div class="product-image-placeholder">${p.imageLoading || p.imageQueued ? "Bild wird gründlich gesucht …" : `Kein Bild gefunden<br><button type="button" class="retry-image-button" data-action="retry-image" data-id="${esc(p.id)}">↻ Erneut suchen</button>`}</div>`;
     return `<article class="product-card ${state.selectedProductId === p.id ? "selected" : ""}">
-      <div class="product-image-wrap">${image}<button class="image-upload-button" type="button" data-action="choose-image" data-id="${esc(p.id)}">${p.manualImage || p.imageUrl ? "Bild ändern" : "＋ Bild hinzufügen"}</button><input type="file" accept="image/*" hidden data-action="manual-image-file" data-id="${esc(p.id)}"></div>
+      <div class="product-image-wrap">${image}<button class="image-upload-button" ${p.imageSearchExhausted || p.manualImage ? "" : "hidden"} type="button" data-action="choose-image" data-id="${esc(p.id)}">${p.manualImage || p.imageUrl ? "Bild ändern" : "＋ Eigenes Bild als letzte Lösung"}</button><input type="file" accept="image/*" hidden data-action="manual-image-file" data-id="${esc(p.id)}"></div>
       <div class="product-info">
         <button class="product-name" type="button" data-action="select-product" data-id="${esc(p.id)}">${esc(p.name)}</button>
         <span class="product-category">${esc(categoryName(p.categoryId))}</span>
@@ -197,7 +197,7 @@ document.addEventListener("click",e=>{
     return;
   }
   if(action==="retry-image"&&p){
-    p.imageLookupAt=0;
+    p.imageLookupAt=0;p.imageSearchExhausted=false;
     enqueueImage(p);
     notify("Wir suchen erneut nach einem Produktbild …");
     return;
@@ -302,57 +302,68 @@ function compressImage(file) {
   });
 }
 
-async function lookupImage(p) {
-  if(!p||p.imageUrl||p.imageLoading)return;
-  let sku="";try{const file=new URL(p.url).pathname.split("/").pop()||"";sku=file.toUpperCase().endsWith(".HTML")?file.slice(0,-5).toUpperCase():"";}catch{}
-  if(sku&&PRODUCT_IMAGE_OVERRIDES[sku]){
-    p.imageUrl=PRODUCT_IMAGE_OVERRIDES[sku];
-    p.imageLookupAttempted=true;
-    save();renderProducts();return;
-  }
-  p.imageLoading=true;renderProducts();
+async function requestProductImage(productUrl, prerender) {
+  const params = new URLSearchParams({ url: productUrl, prerender: prerender ? "true" : "auto" });
+  const selectors = [
+    'img[src*="assets.adidas.com"]', ".product-gallery img[src]", ".product-media img[src]",
+    '[data-testid*="product"] img[src]', 'img[itemprop="image"]', '[itemprop="image"][content]',
+    'meta[property="og:image"]', 'meta[property="og:image:secure_url"]', 'meta[name="twitter:image"]',
+    'link[rel="image_src"]', "img[data-src]", "img[data-original]", "img[src]"
+  ];
+  selectors.forEach((selector, index) => {
+    params.set(`data.productImage.${index}.selector`, selector);
+    const attr = selector.includes("og:image") || selector.includes("twitter:image") || selector.includes("[content]") ? "content" : selector.includes("image_src") ? "href" : selector.includes("data-src") ? "data-src" : selector.includes("data-original") ? "data-original" : "src";
+    params.set(`data.productImage.${index}.attr`, attr);
+    params.set(`data.productImage.${index}.type`, "image");
+  });
+  const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const productUrl=new URL(p.url);
-    const isAdidasProduct=productUrl.hostname==="adidas.de"||productUrl.hostname.endsWith(".adidas.de");
-    const params=new URLSearchParams({url:p.url});
-    const rules=[
-      ...(isAdidasProduct?[
-        {selector:'img[src*="assets.adidas.com"]',attr:"src"},
-        {selector:'meta[property="og:image"]',attr:"content"}
-      ]:[{selector:'meta[property="og:image"]',attr:"content"}]),
-      {selector:'meta[name="twitter:image"]',attr:"content"},
-      {selector:'[itemprop="image"]',attr:"src"},
-      {selector:'[itemprop="image"]',attr:"content"}
-    ];
-    rules.forEach((r,i)=>{
-      params.set(`data.productImage.${i}.selector`,r.selector);
-      params.set(`data.productImage.${i}.attr`,r.attr);
-      params.set(`data.productImage.${i}.type`,"image");
-    });
-    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),9000);
-    let response;
-    try{response=await fetch(IMAGE_API+"?"+params.toString(),{headers:{Accept:"application/json"},signal:controller.signal});}
-    finally{clearTimeout(timeout);}
-    if(!response.ok)throw new Error(`Bildsuche fehlgeschlagen: ${response.status}`);
-    const result=await response.json();
-    let candidate=result?.data?.productImage?.url;
-    if(!candidate&&!isAdidasProduct)candidate=result?.data?.image?.url;
-    if(typeof candidate==="string"&&(candidate.startsWith("https://")||candidate.startsWith("http://"))&&
-      (!isAdidasProduct||(new URL(candidate).hostname==="assets.adidas.com"||new URL(candidate).hostname.endsWith(".assets.adidas.com")))){
-      p.imageUrl=candidate;
-    }
-  } catch(err){
-    console.warn(`Kein Produktbild für „${p.name}“ gefunden.`,err);
-  } finally {
-    p.imageLoading=false;
-    p.imageLookupAttempted=Boolean(p.imageUrl);
-    p.imageLookupAt=Date.now();
-    save();renderProducts();
+    const response = await fetch(IMAGE_API + "?" + params.toString(), { headers: { Accept: "application/json" }, signal: controller.signal });
+    if (!response.ok) throw new Error(`Bildsuche fehlgeschlagen: ${response.status}`);
+    return await response.json();
+  } finally { clearTimeout(timeout); }
+}
+function imageCandidateUrl(candidate) {
+  if (typeof candidate === "string") return candidate;
+  if (candidate && typeof candidate.url === "string") return candidate.url;
+  return "";
+}
+function isUsableProductImage(candidate, productUrl) {
+  const value = imageCandidateUrl(candidate);
+  if (!/^https?:\/\//i.test(value)) return false;
+  try {
+    const imageUrl = new URL(value);
+    const path = (imageUrl.pathname + imageUrl.hostname).toLowerCase();
+    if (/logo|favicon|sprite|avatar|placeholder|tracking|pixel|icon/.test(path)) return false;
+    return Boolean(new URL(productUrl).hostname);
+  } catch { return false; }
+}
+function findImageInResult(result, productUrl) {
+  const data = result?.data || {};
+  for (const candidate of [data.productImage, data.image]) {
+    const url = imageCandidateUrl(candidate);
+    if (url && isUsableProductImage(url, productUrl)) return url;
   }
+  return null;
+}
+async function lookupImage(p) {
+  if (!p || p.imageUrl || p.imageLoading) return;
+  let sku = "";
+  try { const file = new URL(p.url).pathname.split("/").pop() || ""; sku = file.toUpperCase().endsWith(".HTML") ? file.slice(0, -5).toUpperCase() : ""; } catch {}
+  if (sku && PRODUCT_IMAGE_OVERRIDES[sku]) { p.imageUrl = PRODUCT_IMAGE_OVERRIDES[sku]; p.imageLookupAttempted = true; p.imageSearchExhausted = false; save(); renderProducts(); return; }
+  p.imageLoading = true; p.imageSearchExhausted = false; renderProducts();
+  try {
+    let result = await requestProductImage(p.url, false);
+    let candidate = findImageInResult(result, p.url);
+    if (!candidate) { await new Promise(resolve => setTimeout(resolve, 900)); result = await requestProductImage(p.url, true); candidate = findImageInResult(result, p.url); }
+    if (candidate) p.imageUrl = candidate;
+  } catch (err) { console.warn(`Bildsuche für „${p.name}“ konnte nicht abgeschlossen werden.`, err); }
+  finally { p.imageLoading = false; p.imageLookupAttempted = true; p.imageSearchExhausted = !p.imageUrl; p.imageLookupAt = Date.now(); save(); renderProducts(); }
 }
 function enqueueImage(p) {
   if(!p||p.imageUrl||p.imageLoading||p.imageQueued)return;
   if(p.imageLookupAt&&Date.now()-p.imageLookupAt<10*60*1000)return;
+  p.imageSearchExhausted=false;
   p.imageQueued=true;imageQueue.push(p);renderProducts();runImageQueue();
 }
 function runImageQueue() {
