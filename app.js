@@ -232,8 +232,31 @@ async function findProductImage(product) {
   renderProducts();
 
   try {
-    const lookupUrl = `${IMAGE_LOOKUP_ENDPOINT}?url=${encodeURIComponent(product.url)}`;
-    const response = await fetch(lookupUrl, {
+    const productUrl = new URL(product.url);
+    const isAdidasProduct = /(^|\\.)adidas\\.de$/i.test(productUrl.hostname);
+    const params = new URLSearchParams({ url: product.url });
+
+    // Produktbilder gezielt aus der Produktgalerie bzw. den Produkt-Metadaten
+    // auslesen. Bei adidas zuerst die eigentlichen CDN-Galeriebilder versuchen.
+    const imageSelectors = [
+      ...(isAdidasProduct ? [
+        { selector: 'img[src*="assets.adidas.com"]', attr: "src" },
+        { selector: 'meta[property="og:image"]', attr: "content" }
+      ] : [
+        { selector: 'meta[property="og:image"]', attr: "content" }
+      ]),
+      { selector: 'meta[name="twitter:image"]', attr: "content" },
+      { selector: '[itemprop="image"]', attr: "src" },
+      { selector: '[itemprop="image"]', attr: "content" }
+    ];
+
+    imageSelectors.forEach((rule, index) => {
+      params.set(`data.productImage.${index}.selector`, rule.selector);
+      params.set(`data.productImage.${index}.attr`, rule.attr);
+      params.set(`data.productImage.${index}.type`, "image");
+    });
+
+    const response = await fetch(`${IMAGE_LOOKUP_ENDPOINT}?${params.toString()}`, {
       headers: { Accept: "application/json" }
     });
 
@@ -242,9 +265,19 @@ async function findProductImage(product) {
     }
 
     const result = await response.json();
-    const imageUrl = result?.data?.image?.url;
+    let imageUrl = result?.data?.productImage?.url;
 
-    if (typeof imageUrl === "string" && /^https?:\/\//i.test(imageUrl)) {
+    // Die allgemeine Vorschau ist nur ein Fallback. Bei Adidas wird sie
+    // nur akzeptiert, wenn sie vom Produktbild-CDN stammt – kein Shop-Logo.
+    if (!imageUrl && !isAdidasProduct) {
+      imageUrl = result?.data?.image?.url;
+    }
+
+    if (
+      typeof imageUrl === "string" &&
+      /^https?:\\/\\//i.test(imageUrl) &&
+      (!isAdidasProduct || /(^|\\.)assets\\.adidas\\.com$/i.test(new URL(imageUrl).hostname))
+    ) {
       product.imageUrl = imageUrl;
     }
   } catch (error) {
@@ -389,9 +422,6 @@ categoryForm.addEventListener("submit", (event) => {
   categoryNameInput.value = "";
   saveData();
   render();
-state.products.forEach((product) => {
-  if (!product.imageUrl && !product.imageLookupAttempted) findProductImage(product);
-});
 });
 
 productForm.addEventListener("submit", (event) => {
@@ -577,6 +607,24 @@ render();
 // Auch bereits gespeicherte Produkte erhalten beim Öffnen der Seite ein Bild,
 // sofern bisher noch keines gefunden wurde.
 state.products.forEach((product) => {
+  let isAdidasProduct = false;
+  try {
+    isAdidasProduct = /(^|\\.)adidas\\.de$/i.test(new URL(product.url).hostname);
+  } catch {
+    // Ungültige oder alte URLs werden von der normalen Produktbearbeitung behandelt.
+  }
+
+  // Ein bereits gespeichertes Adidas-Shoplogo verwerfen und das echte
+  // Produktfoto erneut aus der Adidas-Bildergalerie laden.
+  if (
+    isAdidasProduct &&
+    product.imageUrl &&
+    !/\\.assets\\.adidas\\.com\\//i.test(product.imageUrl)
+  ) {
+    product.imageUrl = null;
+    product.imageLookupAttempted = false;
+  }
+
   if (!product.imageUrl && !product.imageLookupAttempted) {
     findProductImage(product);
   }
