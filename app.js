@@ -179,7 +179,7 @@ function renderProducts() {
             ? `<img class="product-image" src="${escapeHTML(product.imageUrl)}" alt="${escapeHTML(product.name)}" loading="lazy" referrerpolicy="no-referrer"
                     onerror="this.hidden=true; this.nextElementSibling.hidden=false">
                <div class="product-image-placeholder" hidden>Kein Bild</div>`
-            : `<div class="product-image-placeholder">${product.imageLoading ? "Bild wird gesucht …" : "Bild folgt"}</div>`}
+            : `<div class="product-image-placeholder">${(product.imageLoading || product.imageQueued) ? "Bild wird gesucht …" : "Bild folgt"}</div>`}
         </div>
         <div class="product-info">
           <button class="product-name link-button" type="button"
@@ -277,9 +277,17 @@ async function findProductImage(product) {
       params.set(`data.productImage.${index}.type`, "image");
     });
 
-    const response = await fetch(`${IMAGE_LOOKUP_ENDPOINT}?${params.toString()}`, {
-      headers: { Accept: "application/json" }
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    let response;
+    try {
+      response = await fetch(`${IMAGE_LOOKUP_ENDPOINT}?${params.toString()}`, {
+        headers: { Accept: "application/json" },
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!response.ok) {
       throw new Error(`Bildsuche fehlgeschlagen: ${response.status}`);
@@ -489,7 +497,7 @@ productForm.addEventListener("submit", (event) => {
   productForm.reset();
   saveData();
   render();
-  findProductImage(product);
+  enqueueProductImage(product);
 });
 
 document.addEventListener("click", (event) => {
@@ -627,51 +635,68 @@ document.addEventListener("change", (event) => {
 
 render();
 
-// Bereits gespeicherte Produkte erhalten fehlende Bilder. Mehrere Suchen
-// laufen parallel, aber mit einem Limit, damit der Browser nicht überlastet wird.
-async function loadMissingProductImages(products, concurrency = 5) {
-  const queue = products.filter((product) => {
+// Ein gemeinsamer Bilder-Queue für neue und bereits gespeicherte Produkte.
+// Bis zu 6 Suchen laufen parallel; langsame Anfragen werden nach 15 Sekunden abgebrochen.
+const productImageQueue = [];
+let activeImageLookups = 0;
+const MAX_PARALLEL_IMAGE_LOOKUPS = 6;
+
+function enqueueProductImage(product) {
+  if (!product || product.imageUrl || product.imageLoading || product.imageQueued) return;
+
+  const retryDelay = 24 * 60 * 60 * 1000;
+  if (product.imageLookupAt && Date.now() - product.imageLookupAt < retryDelay) return;
+
+  product.imageQueued = true;
+  productImageQueue.push(product);
+  renderProducts();
+  processProductImageQueue();
+}
+
+function processProductImageQueue() {
+  while (activeImageLookups < MAX_PARALLEL_IMAGE_LOOKUPS && productImageQueue.length > 0) {
+    const product = productImageQueue.shift();
+    product.imageQueued = false;
+    activeImageLookups += 1;
+
+    findProductImage(product).finally(() => {
+      activeImageLookups -= 1;
+      processProductImageQueue();
+    });
+  }
+}
+
+// Bereits gespeicherte Produkte verwenden denselben Queue wie neu hinzugefügte.
+function loadMissingProductImages(products) {
+  products.forEach((product) => {
     let isAdidasProduct = false;
     try {
-      isAdidasProduct = /(^|\.)adidas\.de$/i.test(new URL(product.url).hostname);
+      isAdidasProduct = /(^|\\.)adidas\\.de$/i.test(new URL(product.url).hostname);
     } catch {
       // Ungültige oder alte URLs überspringen.
     }
 
-    const sku = product.url.match(/\/([A-Z0-9]+)\.html(?:[?#]|$)/i)?.[1]?.toUpperCase();
+    const sku = product.url.match(/\\/([A-Z0-9]+)\\.html(?:[?#]|$)/i)?.[1]?.toUpperCase();
     if (sku && PRODUCT_IMAGE_OVERRIDES[sku]) {
       product.imageUrl = PRODUCT_IMAGE_OVERRIDES[sku];
       product.imageLookupAttempted = true;
-      return false;
+      return;
     }
 
     if (
       isAdidasProduct &&
       product.imageUrl &&
-      !/https?:\/\/assets\.adidas\.com\//i.test(product.imageUrl)
+      !/https?:\\/\\/assets\\.adidas\\.com\\//i.test(product.imageUrl)
     ) {
       product.imageUrl = null;
       product.imageLookupAttempted = false;
     }
 
-    const retryDelay = 24 * 60 * 60 * 1000;
-    const retryAllowed = !product.imageLookupAt ||
-      Date.now() - product.imageLookupAt >= retryDelay;
-
-    return !product.imageUrl && !product.imageLookupAttempted && retryAllowed;
+    enqueueProductImage(product);
   });
 
   saveData();
   renderProducts();
-
-  let nextIndex = 0;
-  const workerCount = Math.min(concurrency, queue.length);
-  await Promise.all(Array.from({ length: workerCount }, async () => {
-    while (nextIndex < queue.length) {
-      const product = queue[nextIndex++];
-      await findProductImage(product);
-    }
-  }));
 }
 
 loadMissingProductImages(state.products);
