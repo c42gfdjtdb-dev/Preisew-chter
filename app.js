@@ -95,7 +95,7 @@ function renderProducts() {
   $("#productList").innerHTML = products.map(p => {
     const price = latestPrice(p);
     const imageMarkup = p.imageUrl
-      ? `<img class="product-image" src="${esc(p.imageUrl)}" alt="${esc(p.name)}" loading="lazy" referrerpolicy="no-referrer">`
+      ? `<img class="product-image" src="${esc(p.imageUrl)}" alt="${esc(p.name)}" data-product-id="${esc(p.id)}" loading="lazy" referrerpolicy="no-referrer">`
       : `<div class="product-image-placeholder ${p.imageStatus === "searching" ? "is-searching" : ""}">${p.imageStatus === "searching" ? "Suche…" : p.imageStatus === "not-found" ? "Kein Bild" : "Bild"}</div>`;
     return `<article class="product-card ${state.selectedProductId === p.id ? "selected" : ""}">
       <div class="product-image-wrap">${imageMarkup}</div>
@@ -234,6 +234,17 @@ document.addEventListener("change",e=>{
   const p=state.products.find(x=>x.id===s.dataset.id);if(!p)return;p.categoryId=s.value;save();render();notify("Kategorie geändert.");
 });
 
+document.addEventListener("error", e => {
+  const img = e.target.closest?.("img.product-image");
+  if (!img) return;
+  const product = state.products.find(p => p.id === img.dataset.productId);
+  if (!product) return;
+  product.imageUrl = "";
+  product.imageStatus = "not-found";
+  product.imageError = "Das Bild konnte vom Bildserver nicht geladen werden.";
+  save();
+  renderProducts();
+}, true);
 function imageUpdate() { save(); renderProducts(); }
 function exportBackup() {
   const payload={format:"PreisWächter-Backup",version:1,exportedAt:new Date().toISOString(),data:{categories:state.categories,products:state.products,selectedCategoryId:state.selectedCategoryId,selectedProductId:state.selectedProductId}};
