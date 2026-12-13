@@ -16,3 +16,6 @@
 .product-image-wrap:has(.product-image:not([hidden])) .image-upload-button{opacity:0;transition:opacity .15s}
 .product-image-wrap:has(.product-image:not([hidden])):hover .image-upload-button,.product-image-wrap:has(.product-image:not([hidden])):focus-within .image-upload-button{opacity:1}
 @media(max-width:760px){.image-upload-button{opacity:1!important}}
+
+.retry-image-button{display:block;margin:6px auto 0;border:1px solid #dcd7ff;border-radius:6px;background:#fff;color:#5e50d7;padding:5px 7px;font-size:9px;font-weight:750;white-space:nowrap}
+.retry-image-button:hover{background:#f2efff;border-color:#a99fff}
