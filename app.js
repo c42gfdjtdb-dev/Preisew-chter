@@ -83,6 +83,9 @@ function renderCategories() {
   $("#productCategory").value = state.categories[0]?.id || "";
 }
 function renderProducts() {
+  if (!state.selectedProductId || !state.products.some(p => p.id === state.selectedProductId)) {
+    state.selectedProductId = state.products[0]?.id || null;
+  }
   const products = filteredProducts();
   $("#listTitle").textContent = state.selectedCategoryId === "all" ? "Alle Produkte" : categoryName(state.selectedCategoryId);
   $("#productCount").textContent = `${state.products.length} ${state.products.length === 1 ? "Produkt" : "Produkte"}`;
