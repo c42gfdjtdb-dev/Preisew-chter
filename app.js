@@ -347,7 +347,7 @@ function imageCandidateUrl(candidate) {
 }
 function isUsableProductImage(candidate, productUrl) {
   const value = imageCandidateUrl(candidate);
-  if (!/^https?:\\/\\//i.test(value)) return false;
+  if (!/^https?:\/\//i.test(value)) return false;
   try {
     const imageUrl = new URL(value);
     const path = (imageUrl.pathname + imageUrl.hostname).toLowerCase();
