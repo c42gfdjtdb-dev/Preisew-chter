@@ -233,7 +233,7 @@ async function findProductImage(product) {
 
   try {
     const productUrl = new URL(product.url);
-    const isAdidasProduct = /(^|\\.)adidas\\.de$/i.test(productUrl.hostname);
+    const isAdidasProduct = /(^|\.)adidas\.de$/i.test(productUrl.hostname);
     const params = new URLSearchParams({ url: product.url });
 
     // Produktbilder gezielt aus der Produktgalerie bzw. den Produkt-Metadaten
@@ -275,8 +275,8 @@ async function findProductImage(product) {
 
     if (
       typeof imageUrl === "string" &&
-      /^https?:\\/\\//i.test(imageUrl) &&
-      (!isAdidasProduct || /(^|\\.)assets\\.adidas\\.com$/i.test(new URL(imageUrl).hostname))
+      /^https?:\/\//i.test(imageUrl) &&
+      (!isAdidasProduct || /(^|\.)assets\.adidas\.com$/i.test(new URL(imageUrl).hostname))
     ) {
       product.imageUrl = imageUrl;
     }
@@ -609,7 +609,7 @@ render();
 state.products.forEach((product) => {
   let isAdidasProduct = false;
   try {
-    isAdidasProduct = /(^|\\.)adidas\\.de$/i.test(new URL(product.url).hostname);
+    isAdidasProduct = /(^|\.)adidas\.de$/i.test(new URL(product.url).hostname);
   } catch {
     // Ungültige oder alte URLs werden von der normalen Produktbearbeitung behandelt.
   }
@@ -619,7 +619,7 @@ state.products.forEach((product) => {
   if (
     isAdidasProduct &&
     product.imageUrl &&
-    !/\\.assets\\.adidas\\.com\\//i.test(product.imageUrl)
+    !/https?:\/\/assets\.adidas\.com\//i.test(product.imageUrl)
   ) {
     product.imageUrl = null;
     product.imageLookupAttempted = false;
