@@ -103,7 +103,7 @@ function renderProducts() {
       ? `<img class="product-image" src="${esc(p.imageUrl)}" alt="${esc(p.name)}" loading="lazy" referrerpolicy="no-referrer"><div class="product-image-placeholder" hidden>Kein Bild verfügbar</div>`
       : `<div class="product-image-placeholder">${p.imageLoading || p.imageQueued ? "Bild wird gründlich gesucht …" : `Kein Bild gefunden<br><button type="button" class="retry-image-button" data-action="retry-image" data-id="${esc(p.id)}">↻ Erneut suchen</button>`}</div>`;
     return `<article class="product-card ${state.selectedProductId === p.id ? "selected" : ""}">
-      <div class="product-image-wrap">${image}<button class="image-upload-button" ${p.imageSearchExhausted || p.manualImage ? "" : "hidden"} type="button" data-action="choose-image" data-id="${esc(p.id)}">${p.manualImage || p.imageUrl ? "Bild ändern" : "＋ Eigenes Bild als letzte Lösung"}</button><input type="file" accept="image/*" hidden data-action="manual-image-file" data-id="${esc(p.id)}"></div>
+      <div class="product-image-wrap">${image}<button class="image-upload-button" ${p.imageSearchExhausted || p.manualImage || p.imageUrl ? "" : "hidden"} type="button" data-action="choose-image" data-id="${esc(p.id)}">${p.manualImage || p.imageUrl ? "Bild ändern" : "＋ Eigenes Bild als letzte Lösung"}</button><input type="file" accept="image/*" hidden data-action="manual-image-file" data-id="${esc(p.id)}"></div>
       <div class="product-info">
         <button class="product-name" type="button" data-action="select-product" data-id="${esc(p.id)}">${esc(p.name)}</button>
         <span class="product-category">${esc(categoryName(p.categoryId))}</span>
