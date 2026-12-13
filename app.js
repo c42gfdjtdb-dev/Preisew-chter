@@ -176,6 +176,7 @@ $("#productForm").addEventListener("submit", e => {
   window.ProductImages?.search(p, imageUpdate);
 });
 $("#productSearch").addEventListener("input",renderProducts);
+$("#searchAllImages")?.addEventListener("click",()=>{state.products.forEach(p=>{if(!p.imageUrl)window.ProductImages?.search(p,imageUpdate);});notify("Die Bildsuche für alle Produkte wurde gestartet.");});
 $("#jumpToAdd").addEventListener("click",()=>{$("#addPanel").scrollIntoView({behavior:"smooth",block:"center"});$("#productName").focus({preventScroll:true});});
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-action]");if(!b)return;
