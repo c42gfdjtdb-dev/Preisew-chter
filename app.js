@@ -112,6 +112,8 @@ function renderProducts() {
         <select aria-label="Kategorie ändern" data-action="move-product" data-id="${esc(p.id)}">${state.categories.map(c => `<option value="${esc(c.id)}" ${p.categoryId === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
         <button type="button" data-action="add-price" data-id="${esc(p.id)}">＋ Preis</button>
         <button type="button" data-action="edit-product" data-id="${esc(p.id)}">Bearbeiten</button>
+        <button type="button" data-action="choose-image" data-id="${esc(p.id)}">${p.manualImage || p.imageUrl ? "Bild ändern" : "Bild hinzufügen"}</button>
+        <input type="file" accept="image/*" hidden data-action="manual-image-file" data-id="${esc(p.id)}">
         <button type="button" class="delete-product" data-action="delete-product" data-id="${esc(p.id)}">Löschen</button>
       </div>
     </article>`;
@@ -188,6 +190,11 @@ document.addEventListener("click",e=>{
   if(action==="filter"){state.selectedCategoryId=targetId;render();return;}
   if(action==="select-product"){state.selectedProductId=targetId;renderProducts();return;}
   const p=state.products.find(x=>x.id===targetId);
+  if(action==="choose-image"&&p){
+    const fileInput=[...document.querySelectorAll('[data-action="manual-image-file"]')].find(input=>input.dataset.id===p.id);
+    fileInput?.click();
+    return;
+  }
   if(action==="add-price"&&p){
     const value=prompt(`Neuen Preis für „${p.name}“ in Euro eingeben:`,latestPrice(p)?.price ?? "");
     if(value===null)return;const price=priceFromInput(value);
@@ -197,7 +204,9 @@ document.addEventListener("click",e=>{
   if(action==="edit-product"&&p){
     const name=prompt("Produktname:",p.name);if(name===null||!name.trim())return;
     const url=prompt("Produkt-URL:",p.url);if(url===null)return;if(!validUrl(url.trim()))return notify("Die URL ist ungültig.");
-    p.name=name.trim();p.url=url.trim();p.imageUrl=null;p.imageLookupAt=0;save();render();enqueueImage(p);notify("Produkt aktualisiert.");return;
+    p.name=name.trim();p.url=url.trim();
+    if(!p.manualImage){p.imageUrl=null;p.imageLookupAt=0;}
+    save();render();if(!p.manualImage)enqueueImage(p);notify("Produkt aktualisiert.");return;
   }
   if(action==="delete-product"&&p){
     if(!confirm(`„${p.name}“ und den Preisverlauf wirklich löschen?`))return;
@@ -218,9 +227,73 @@ document.addEventListener("click",e=>{
   }
 });
 document.addEventListener("change",e=>{
+  const fileInput=e.target.closest('[data-action="manual-image-file"]');
+  if(fileInput){
+    const p=state.products.find(x=>x.id===fileInput.dataset.id);
+    const file=fileInput.files?.[0];
+    fileInput.value="";
+    if(p&&file) setManualProductImage(p,file);
+    return;
+  }
   const s=e.target.closest('[data-action="move-product"]');if(!s)return;
   const p=state.products.find(x=>x.id===s.dataset.id);if(!p)return;p.categoryId=s.value;save();render();notify("Kategorie geändert.");
 });
+
+async function setManualProductImage(product,file) {
+  if(!file.type.startsWith("image/")) return notify("Bitte wähle eine Bilddatei aus.");
+  notify("Bild wird vorbereitet …");
+  try {
+    const dataUrl=await compressImage(file);
+    const previous={imageUrl:product.imageUrl,manualImage:product.manualImage,imageLookupAt:product.imageLookupAt};
+    product.imageUrl=dataUrl;
+    product.manualImage=true;
+    product.imageLookupAt=Date.now();
+    if(!save()){
+      product.imageUrl=previous.imageUrl;
+      product.manualImage=previous.manualImage;
+      product.imageLookupAt=previous.imageLookupAt;
+      return;
+    }
+    renderProducts();
+    notify("Eigenes Produktbild wurde gespeichert.");
+  } catch(error) {
+    console.error("Bild konnte nicht verarbeitet werden:",error);
+    notify("Das Bild konnte nicht geladen werden. Bitte wähle ein anderes Bild.");
+  }
+}
+function compressImage(file) {
+  return new Promise((resolve,reject)=>{
+    const objectUrl=URL.createObjectURL(file);
+    const image=new Image();
+    image.onload=()=>{
+      try {
+        const maxSize=520;
+        const scale=Math.min(1,maxSize/Math.max(image.naturalWidth,image.naturalHeight));
+        const canvas=document.createElement("canvas");
+        canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+        canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+        const context=canvas.getContext("2d");
+        if(!context) throw new Error("Canvas nicht verfügbar");
+        context.fillStyle="#ffffff";
+        context.fillRect(0,0,canvas.width,canvas.height);
+        context.drawImage(image,0,0,canvas.width,canvas.height);
+        canvas.toBlob(blob=>{
+          URL.revokeObjectURL(objectUrl);
+          if(!blob) return reject(new Error("Bildkomprimierung fehlgeschlagen"));
+          const reader=new FileReader();
+          reader.onload=()=>resolve(reader.result);
+          reader.onerror=()=>reject(new Error("Bild konnte nicht gelesen werden"));
+          reader.readAsDataURL(blob);
+        },"image/jpeg",0.78);
+      } catch(error) {
+        URL.revokeObjectURL(objectUrl);
+        reject(error);
+      }
+    };
+    image.onerror=()=>{URL.revokeObjectURL(objectUrl);reject(new Error("Bildformat wird nicht unterstützt"));};
+    image.src=objectUrl;
+  });
+}
 
 async function lookupImage(p) {
   if(!p||p.imageUrl||p.imageLoading)return;
