@@ -233,9 +233,8 @@ function renderProducts() {
 async function findProductImage(product) {
   if (!product || product.imageUrl || product.imageLoading) return;
 
-  // Fehlgeschlagene Bildsuchen nach 10 Minuten erneut versuchen.
-  // So bleiben vorübergehende Ausfälle nicht einen ganzen Tag bestehen.
-  const imageRetryDelay = 10 * 60 * 1000;
+  // Fehlgeschlagene Bildsuchen erst nach 24 Stunden erneut versuchen.
+  const imageRetryDelay = 24 * 60 * 60 * 1000;
   if (
     product.imageLookupAt &&
     Date.now() - product.imageLookupAt < imageRetryDelay
@@ -279,8 +278,7 @@ async function findProductImage(product) {
     });
 
     const controller = new AbortController();
-    // Langsame Anfragen früh abbrechen, damit die Queue nicht blockiert.
-    const timeoutId = setTimeout(() => controller.abort(), 9000);
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
     let response;
     try {
       response = await fetch(`${IMAGE_LOOKUP_ENDPOINT}?${params.toString()}`, {
@@ -316,7 +314,7 @@ async function findProductImage(product) {
   } finally {
     product.imageLoading = false;
     // Erfolgreiche Bilder bleiben gespeichert. Fehlversuche erhalten eine
-    // kurze Pause, damit vorübergehende Dienst-Ausfälle später erneut geprüft werden.
+    // 24-Stunden-Pause, damit Neuladen nicht ständig neue API-Abfragen startet.
     product.imageLookupAttempted = Boolean(product.imageUrl);
     product.imageLookupAt = Date.now();
     saveData();
@@ -638,16 +636,15 @@ document.addEventListener("change", (event) => {
 render();
 
 // Ein gemeinsamer Bilder-Queue für neue und bereits gespeicherte Produkte.
-// Vier parallele Anfragen sind ein guter Kompromiss: schnell, ohne den
-// externen Bilddienst mit zu vielen gleichzeitigen Anfragen zu überlasten.
+// Bis zu 6 Suchen laufen parallel; langsame Anfragen werden nach 15 Sekunden abgebrochen.
 const productImageQueue = [];
 let activeImageLookups = 0;
-const MAX_PARALLEL_IMAGE_LOOKUPS = 4;
+const MAX_PARALLEL_IMAGE_LOOKUPS = 6;
 
 function enqueueProductImage(product) {
   if (!product || product.imageUrl || product.imageLoading || product.imageQueued) return;
 
-  const retryDelay = 10 * 60 * 1000;
+  const retryDelay = 24 * 60 * 60 * 1000;
   if (product.imageLookupAt && Date.now() - product.imageLookupAt < retryDelay) return;
 
   product.imageQueued = true;
@@ -668,25 +665,6 @@ function processProductImageQueue() {
     });
   }
 }
-
-// Wenn eine gespeicherte Bilddatei nicht mehr erreichbar ist, wird sie
-// aus dem Cache entfernt und automatisch neu gesucht.
-productList.addEventListener("error", (event) => {
-  const image = event.target;
-  if (!(image instanceof HTMLImageElement) || !image.classList.contains("product-image")) return;
-
-  const card = image.closest(".product-card");
-  const nameButton = card?.querySelector('[data-action="select-product"]');
-  const product = state.products.find((item) => item.id === nameButton?.dataset.id);
-  if (!product) return;
-
-  product.imageUrl = null;
-  product.imageLookupAt = 0;
-  product.imageLookupAttempted = false;
-  saveData();
-  renderProducts();
-  enqueueProductImage(product);
-}, true);
 
 // Bereits gespeicherte Produkte verwenden denselben Queue wie neu hinzugefügte.
 function loadMissingProductImages(products) {
