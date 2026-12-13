@@ -370,7 +370,7 @@ function verifyProductImage(url) {
 async function findImageInResult(result, productUrl) {
   const data = result?.data || {};
   const candidates = Object.keys(data)
-    .filter(key => /^productImage\\d+$/.test(key))
+    .filter(key => /^productImage\d+$/.test(key))
     .sort((a,b) => Number(a.slice(12)) - Number(b.slice(12)))
     .map(key => data[key]);
   candidates.push(data.productImage, data.image);
