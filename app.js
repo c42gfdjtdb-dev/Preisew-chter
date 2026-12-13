@@ -2,6 +2,9 @@
 
 const STORAGE_KEY = "preiswaechter-data-v1";
 const IMAGE_API = "https://api.microlink.io/";
+const PRODUCT_IMAGE_OVERRIDES = {
+  "JR2222": "https://assets.adidas.com/images/w_500%2Cf_auto%2Cq_auto/c80d1b93f8bd432ab6617fe2d19e24f5_9366/VL_Court_3.0_Schuh_Beige_JR2222_HM1.jpg"
+};
 const $ = (selector) => document.querySelector(selector);
 const state = loadState();
 let toastTimer;
@@ -301,41 +304,55 @@ function compressImage(file) {
 
 async function lookupImage(p) {
   if(!p||p.imageUrl||p.imageLoading)return;
+  const sku=p.url.match(/\\/([A-Z0-9]+)\\.html(?:[?#]|$)/i)?.[1]?.toUpperCase();
+  if(sku&&PRODUCT_IMAGE_OVERRIDES[sku]){
+    p.imageUrl=PRODUCT_IMAGE_OVERRIDES[sku];
+    p.imageLookupAttempted=true;
+    save();renderProducts();return;
+  }
   p.imageLoading=true;renderProducts();
   try {
-    for(let attempt=0;attempt<2&&!p.imageUrl;attempt++){
-      if(attempt>0) await new Promise(resolve=>setTimeout(resolve,2500));
-      try {
-        const params=new URLSearchParams({url:p.url});
-        const rules=[
-          {selector:'meta[property="og:image"]',attr:"content"},
-          {selector:'meta[name="twitter:image"]',attr:"content"},
-          {selector:'[itemprop="image"]',attr:"src"},
-          {selector:'[itemprop="image"]',attr:"content"}
-        ];
-        rules.forEach((r,i)=>{params.set(`data.productImage.${i}.selector`,r.selector);params.set(`data.productImage.${i}.attr`,r.attr);params.set(`data.productImage.${i}.type`,"image");});
-        const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
-        let response;
-        try{response=await fetch(IMAGE_API+"?"+params.toString(),{headers:{Accept:"application/json"},signal:controller.signal});}
-        finally{clearTimeout(timeout);}
-        if(!response.ok)throw new Error("Bilddienst nicht erreichbar");
-        const result=await response.json();
-        const candidate=result?.data?.productImage?.url||result?.data?.image?.url;
-        if(typeof candidate==="string"&&(candidate.startsWith("https://")||candidate.startsWith("http://")))p.imageUrl=candidate;
-      } catch(err) {
-        console.warn(`Bildsuche Versuch ${attempt+1} fehlgeschlagen:`,p.name,err);
-      }
+    const productUrl=new URL(p.url);
+    const isAdidasProduct=/(^|\\.)adidas\\.de$/i.test(productUrl.hostname);
+    const params=new URLSearchParams({url:p.url});
+    const rules=[
+      ...(isAdidasProduct?[
+        {selector:'img[src*="assets.adidas.com"]',attr:"src"},
+        {selector:'meta[property="og:image"]',attr:"content"}
+      ]:[{selector:'meta[property="og:image"]',attr:"content"}]),
+      {selector:'meta[name="twitter:image"]',attr:"content"},
+      {selector:'[itemprop="image"]',attr:"src"},
+      {selector:'[itemprop="image"]',attr:"content"}
+    ];
+    rules.forEach((r,i)=>{
+      params.set(`data.productImage.${i}.selector`,r.selector);
+      params.set(`data.productImage.${i}.attr`,r.attr);
+      params.set(`data.productImage.${i}.type`,"image");
+    });
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),9000);
+    let response;
+    try{response=await fetch(IMAGE_API+"?"+params.toString(),{headers:{Accept:"application/json"},signal:controller.signal});}
+    finally{clearTimeout(timeout);}
+    if(!response.ok)throw new Error(`Bildsuche fehlgeschlagen: ${response.status}`);
+    const result=await response.json();
+    let candidate=result?.data?.productImage?.url;
+    if(!candidate&&!isAdidasProduct)candidate=result?.data?.image?.url;
+    if(typeof candidate==="string"&&/^https?:\\/\\//i.test(candidate)&&
+      (!isAdidasProduct||/(^|\\.)assets\\.adidas\\.com$/i.test(new URL(candidate).hostname))){
+      p.imageUrl=candidate;
     }
+  } catch(err){
+    console.warn(`Kein Produktbild für „${p.name}“ gefunden.`,err);
   } finally {
     p.imageLoading=false;
+    p.imageLookupAttempted=Boolean(p.imageUrl);
     p.imageLookupAt=Date.now();
-    save();
-    renderProducts();
+    save();renderProducts();
   }
 }
 function enqueueImage(p) {
   if(!p||p.imageUrl||p.imageLoading||p.imageQueued)return;
-  if(p.imageLookupAt&&Date.now()-p.imageLookupAt<24*60*60*1000)return;
+  if(p.imageLookupAt&&Date.now()-p.imageLookupAt<10*60*1000)return;
   p.imageQueued=true;imageQueue.push(p);renderProducts();runImageQueue();
 }
 function runImageQueue() {
