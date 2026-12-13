@@ -371,17 +371,13 @@ async function findImageInResult(result, productUrl) {
   const data = result?.data || {};
   const candidates = Object.keys(data)
     .filter(key => /^productImage\\d+$/.test(key))
-    .sort((a,b) => Number(a.slice(11)) - Number(b.slice(11)))
+    .sort((a,b) => Number(a.slice(12)) - Number(b.slice(12)))
     .map(key => data[key]);
   candidates.push(data.productImage, data.image);
-  const seen = new Set();
-  for (const candidate of candidates) {
-    const url = imageCandidateUrl(candidate);
-    if (!url || seen.has(url) || !isUsableProductImage(url, productUrl)) continue;
-    seen.add(url);
-    if (await verifyProductImage(url)) return url;
-  }
-  return null;
+  const urls = [...new Set(candidates.map(imageCandidateUrl).filter(url => url && isUsableProductImage(url, productUrl)))];
+  const checks = await Promise.all(urls.map(verifyProductImage));
+  const firstValid = checks.findIndex(Boolean);
+  return firstValid >= 0 ? urls[firstValid] : null;
 }
 async function lookupImage(p) {
   if (!p || p.imageUrl || p.imageLoading) return;
