@@ -618,34 +618,47 @@ document.addEventListener("change", (event) => {
 
 render();
 
-// Auch bereits gespeicherte Produkte erhalten beim Öffnen der Seite ein Bild,
-// sofern bisher noch keines gefunden wurde.
-state.products.forEach((product) => {
-  let isAdidasProduct = false;
-  try {
-    isAdidasProduct = /(^|\.)adidas\.de$/i.test(new URL(product.url).hostname);
-  } catch {
-    // Ungültige oder alte URLs werden von der normalen Produktbearbeitung behandelt.
-  }
+// Bereits gespeicherte Produkte erhalten fehlende Bilder. Mehrere Suchen
+// laufen parallel, aber mit einem Limit, damit der Browser nicht überlastet wird.
+async function loadMissingProductImages(products, concurrency = 4) {
+  const queue = products.filter((product) => {
+    let isAdidasProduct = false;
+    try {
+      isAdidasProduct = /(^|\.)adidas\.de$/i.test(new URL(product.url).hostname);
+    } catch {
+      // Ungültige oder alte URLs überspringen.
+    }
 
-  const sku = product.url.match(/\/([A-Z0-9]+)\.html(?:[?#]|$)/i)?.[1]?.toUpperCase();
-  if (sku && PRODUCT_IMAGE_OVERRIDES[sku]) {
-    product.imageUrl = PRODUCT_IMAGE_OVERRIDES[sku];
-    product.imageLookupAttempted = true;
-    saveData();
-  } else if (
-    isAdidasProduct &&
-    product.imageUrl &&
-    !/https?:\/\/assets\.adidas\.com\//i.test(product.imageUrl)
-  ) {
-    product.imageUrl = null;
-    product.imageLookupAttempted = false;
-  }
+    const sku = product.url.match(/\/([A-Z0-9]+)\.html(?:[?#]|$)/i)?.[1]?.toUpperCase();
+    if (sku && PRODUCT_IMAGE_OVERRIDES[sku]) {
+      product.imageUrl = PRODUCT_IMAGE_OVERRIDES[sku];
+      product.imageLookupAttempted = true;
+      return false;
+    }
 
-  if (!product.imageUrl && !product.imageLookupAttempted) {
-    findProductImage(product);
-  }
-});
+    if (
+      isAdidasProduct &&
+      product.imageUrl &&
+      !/https?:\/\/assets\.adidas\.com\//i.test(product.imageUrl)
+    ) {
+      product.imageUrl = null;
+      product.imageLookupAttempted = false;
+    }
 
-// Die Produktkarten nach dem Austausch eventuell gespeicherter Logos neu zeichnen.
-renderProducts();
+    return !product.imageUrl && !product.imageLookupAttempted;
+  });
+
+  saveData();
+  renderProducts();
+
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, queue.length);
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (nextIndex < queue.length) {
+      const product = queue[nextIndex++];
+      await findProductImage(product);
+    }
+  }));
+}
+
+loadMissingProductImages(state.products);
