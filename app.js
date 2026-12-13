@@ -304,21 +304,37 @@ function compressImage(file) {
 
 async function requestProductImage(productUrl, prerender) {
   const params = new URLSearchParams({ url: productUrl, prerender: prerender ? "true" : "auto" });
+  // Jede Quelle bekommt ein eigenes Feld. So liefert Microlink mehrere
+  // Kandidaten statt nur des allerersten passenden Bildes.
   const selectors = [
-    'img[src*="assets.adidas.com"]', ".product-gallery img[src]", ".product-media img[src]",
-    '[data-testid*="product"] img[src]', 'img[itemprop="image"]', '[itemprop="image"][content]',
-    'meta[property="og:image"]', 'meta[property="og:image:secure_url"]', 'meta[name="twitter:image"]',
-    'link[rel="image_src"]', "img[data-src]", "img[data-original]", "img[src]"
+    ['meta[property="og:image"]', "content"],
+    ['meta[property="og:image:secure_url"]', "content"],
+    ['meta[name="twitter:image"]', "content"],
+    ['img[src*="c130" i]', "src"],
+    ['img[alt*="C-130" i]', "src"],
+    ['.product-gallery img', "src"],
+    ['.product-detail img', "src"],
+    ['.swiper-slide img', "src"],
+    ['picture img', "src"],
+    ['img[src*="/upload/"]', "src"],
+    ['img[src*="/images/"]', "src"],
+    ['img[data-src]', "data-src"],
+    ['img[data-original]', "data-original"],
+    ['img[srcset]', "src"],
+    ['img[src]', "src"]
   ];
-  selectors.forEach((selector, index) => {
-    params.set(`data.productImage.${index}.selector`, selector);
-    const attr = selector.includes("og:image") || selector.includes("twitter:image") || selector.includes("[content]") ? "content" : selector.includes("image_src") ? "href" : selector.includes("data-src") ? "data-src" : selector.includes("data-original") ? "data-original" : "src";
-    params.set(`data.productImage.${index}.attr`, attr);
-    params.set(`data.productImage.${index}.type`, "image");
+  selectors.forEach(([selector, attr], index) => {
+    const key = `productImage${index}`;
+    params.set(`data.${key}.selector`, selector);
+    params.set(`data.${key}.attr`, attr);
+    params.set(`data.${key}.type`, "image");
   });
-  const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 15000);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 18000);
   try {
-    const response = await fetch(IMAGE_API + "?" + params.toString(), { headers: { Accept: "application/json" }, signal: controller.signal });
+    const response = await fetch(IMAGE_API + "?" + params.toString(), {
+      headers: { Accept: "application/json" }, signal: controller.signal
+    });
     if (!response.ok) throw new Error(`Bildsuche fehlgeschlagen: ${response.status}`);
     return await response.json();
   } finally { clearTimeout(timeout); }
@@ -326,23 +342,44 @@ async function requestProductImage(productUrl, prerender) {
 function imageCandidateUrl(candidate) {
   if (typeof candidate === "string") return candidate;
   if (candidate && typeof candidate.url === "string") return candidate.url;
+  if (candidate && typeof candidate.src === "string") return candidate.src;
   return "";
 }
 function isUsableProductImage(candidate, productUrl) {
   const value = imageCandidateUrl(candidate);
-  if (!/^https?:\/\//i.test(value)) return false;
+  if (!/^https?:\\/\\//i.test(value)) return false;
   try {
     const imageUrl = new URL(value);
     const path = (imageUrl.pathname + imageUrl.hostname).toLowerCase();
-    if (/logo|favicon|sprite|avatar|placeholder|tracking|pixel|icon/.test(path)) return false;
+    if (/logo|favicon|sprite|avatar|placeholder|tracking|pixel|icon|badge/.test(path)) return false;
     return Boolean(new URL(productUrl).hostname);
   } catch { return false; }
 }
-function findImageInResult(result, productUrl) {
+function verifyProductImage(url) {
+  return new Promise(resolve => {
+    const image = new Image();
+    const timeout = setTimeout(() => { image.src = ""; resolve(false); }, 8000);
+    image.onload = () => {
+      clearTimeout(timeout);
+      resolve(image.naturalWidth >= 140 && image.naturalHeight >= 100);
+    };
+    image.onerror = () => { clearTimeout(timeout); resolve(false); };
+    image.src = url;
+  });
+}
+async function findImageInResult(result, productUrl) {
   const data = result?.data || {};
-  for (const candidate of [data.productImage, data.image]) {
+  const candidates = Object.keys(data)
+    .filter(key => /^productImage\\d+$/.test(key))
+    .sort((a,b) => Number(a.slice(11)) - Number(b.slice(11)))
+    .map(key => data[key]);
+  candidates.push(data.productImage, data.image);
+  const seen = new Set();
+  for (const candidate of candidates) {
     const url = imageCandidateUrl(candidate);
-    if (url && isUsableProductImage(url, productUrl)) return url;
+    if (!url || seen.has(url) || !isUsableProductImage(url, productUrl)) continue;
+    seen.add(url);
+    if (await verifyProductImage(url)) return url;
   }
   return null;
 }
@@ -354,8 +391,12 @@ async function lookupImage(p) {
   p.imageLoading = true; p.imageSearchExhausted = false; renderProducts();
   try {
     let result = await requestProductImage(p.url, false);
-    let candidate = findImageInResult(result, p.url);
-    if (!candidate) { await new Promise(resolve => setTimeout(resolve, 900)); result = await requestProductImage(p.url, true); candidate = findImageInResult(result, p.url); }
+    let candidate = await findImageInResult(result, p.url);
+    if (!candidate) {
+      await new Promise(resolve => setTimeout(resolve, 900));
+      result = await requestProductImage(p.url, true);
+      candidate = await findImageInResult(result, p.url);
+    }
     if (candidate) p.imageUrl = candidate;
   } catch (err) { console.warn(`Bildsuche für „${p.name}“ konnte nicht abgeschlossen werden.`, err); }
   finally { p.imageLoading = false; p.imageLookupAttempted = true; p.imageSearchExhausted = !p.imageUrl; p.imageLookupAt = Date.now(); save(); renderProducts(); }
