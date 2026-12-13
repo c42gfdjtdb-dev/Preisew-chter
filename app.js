@@ -646,3 +646,6 @@ state.products.forEach((product) => {
     findProductImage(product);
   }
 });
+
+// Die Produktkarten nach dem Austausch eventuell gespeicherter Logos neu zeichnen.
+renderProducts();
