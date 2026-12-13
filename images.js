@@ -1,17 +1,18 @@
-/* PreisWächter – unabhängige Produkbild-Suche
-   Liest Produktbilder aus Open-Graph-, Twitter-, JSON-LD- und Produkt-Metadaten.
-   Die HTML-Seite wird über öffentliche CORS-Proxys geladen, weil GitHub Pages
-   keine fremden Produktseiten direkt aus dem Browser auslesen darf. */
+/* PreisWächter – robuste Produkbild-Suche
+   Sucht mehrere Bildkandidaten über unabhängige Abrufwege und prüft,
+   ob ein Bild tatsächlich geladen werden kann. */
 (() => {
   "use strict";
 
   const PROXIES = [
     url => "https://api.allorigins.win/raw?url=" + encodeURIComponent(url),
-    url => "https://corsproxy.io/?" + encodeURIComponent(url)
+    url => "https://corsproxy.io/?" + encodeURIComponent(url),
+    url => "https://r.jina.ai/http://" + url.replace(/^https?:\/\//i, "")
   ];
   const MAX_PARALLEL = 2;
-  const REQUEST_TIMEOUT = 12000;
-  const RETRY_AFTER = 7 * 24 * 60 * 60 * 1000;
+  const REQUEST_TIMEOUT = 16000;
+  const IMAGE_TIMEOUT = 9000;
+  const RETRY_AFTER = 24 * 60 * 60 * 1000;
   const queue = [];
   const queued = new Set();
   let active = 0;
@@ -19,41 +20,51 @@
 
   function validImage(value, pageUrl) {
     if (typeof value !== "string") return null;
-    let candidate = value.trim().replace(/&amp;/g, "&");
-    if (!candidate || candidate.startsWith("data:") || candidate.startsWith("blob:")) return null;
+    let candidate = value.trim().replace(/&amp;/g, "&").replace(/^['"]|['"]$/g, "");
+    if (!candidate || /^(data|blob|javascript):/i.test(candidate)) return null;
     try {
       const parsed = new URL(candidate, pageUrl);
       if (!["http:", "https:"].includes(parsed.protocol)) return null;
-      if (/\.(svg)(?:$|\?)/i.test(parsed.href)) return null;
-      if (/logo|icon|avatar|sprite|placeholder|payment|badge/i.test(parsed.pathname)) return null;
+      if (/\.svg(?:$|\?)/i.test(parsed.href)) return null;
+      if (/logo|icon|avatar|sprite|placeholder|payment|badge|spinner/i.test(parsed.pathname)) return null;
       return parsed.href;
-    } catch {
-      return null;
-    }
+    } catch { return null; }
   }
 
-  function collectJsonImages(value, pageUrl, output, depth = 0) {
-    if (depth > 8 || value == null) return;
+  function addCandidate(list, value, pageUrl, weight = 0) {
+    const url = validImage(value, pageUrl);
+    if (!url) return;
+    const old = list.find(x => x.url === url);
+    if (old) old.score = Math.max(old.score, weight + score(url));
+    else list.push({ url, score: weight + score(url) });
+  }
+
+  function score(url) {
+    let points = 0;
+    if (/product|artikel|pdp|item|media|image|\/p\//i.test(url)) points += 4;
+    if (/\.(?:jpe?g|webp|png|avif)(?:[?#]|$)/i.test(url)) points += 3;
+    if (/large|zoom|original|master|800|1000/i.test(url)) points += 2;
+    if (/small|thumb|thumbnail|swatch|logo|icon/i.test(url)) points -= 5;
+    if (/1x1|pixel|tracking/i.test(url)) points -= 10;
+    return points;
+  }
+
+  function collectJson(value, pageUrl, list, depth = 0) {
+    if (depth > 12 || value == null) return;
     if (typeof value === "string") {
-      const image = validImage(value, pageUrl);
-      if (image && /\.(?:jpe?g|png|webp|avif)(?:[?#]|$)/i.test(image)) output.push(image);
+      if (/^https?:|^\//i.test(value)) addCandidate(list, value, pageUrl, 8);
       return;
     }
     if (Array.isArray(value)) {
-      value.forEach(item => collectJsonImages(item, pageUrl, output, depth + 1));
+      value.forEach(v => collectJson(v, pageUrl, list, depth + 1));
       return;
     }
     if (typeof value === "object") {
       for (const [key, child] of Object.entries(value)) {
-        if (/^(image|images|thumbnailurl|contenturl)$/i.test(key)) {
-          if (typeof child === "object" && child !== null && !Array.isArray(child)) {
-            for (const imageKey of ["url", "contentUrl", "thumbnailUrl", "@id"]) {
-              if (typeof child[imageKey] === "string") collectJsonImages(child[imageKey], pageUrl, output, depth + 1);
-            }
-          }
-          collectJsonImages(child, pageUrl, output, depth + 1);
+        if (/^(image|images|thumbnailurl|contenturl|primaryimageofpage)$/i.test(key)) {
+          collectJson(child, pageUrl, list, 18);
         } else if (child && typeof child === "object") {
-          collectJsonImages(child, pageUrl, output, depth + 1);
+          collectJson(child, pageUrl, list, depth + 1);
         }
       }
     }
@@ -61,49 +72,54 @@
 
   function extractImages(html, pageUrl) {
     const doc = new DOMParser().parseFromString(html, "text/html");
-    const candidates = [];
-    const add = value => {
-      const image = validImage(value, pageUrl);
-      if (image) candidates.push(image);
-    };
-
-    const metaSelectors = [
-      'meta[property="og:image"]',
-      'meta[property="og:image:secure_url"]',
-      'meta[name="twitter:image"]',
-      'meta[name="twitter:image:src"]',
-      'meta[itemprop="image"]',
-      'link[rel="image_src"]'
+    const list = [];
+    const meta = [
+      ['meta[property="og:image"]', 30],
+      ['meta[property="og:image:secure_url"]', 29],
+      ['meta[name="twitter:image"]', 26],
+      ['meta[name="twitter:image:src"]', 25],
+      ['meta[itemprop="image"]', 24],
+      ['link[rel="image_src"]', 22],
+      ['meta[property="product:image"]', 22]
     ];
-    metaSelectors.forEach(selector => {
-      doc.querySelectorAll(selector).forEach(node => add(node.content || node.href));
-    });
+    meta.forEach(([selector, weight]) => doc.querySelectorAll(selector).forEach(n =>
+      addCandidate(list, n.content || n.href, pageUrl, weight)));
 
     doc.querySelectorAll('script[type="application/ld+json"]').forEach(script => {
-      try {
-        collectJsonImages(JSON.parse(script.textContent), pageUrl, candidates);
-      } catch {}
+      try { collectJson(JSON.parse(script.textContent), pageUrl, list); } catch {}
     });
 
-    doc.querySelectorAll('img[src], img[srcset], img[data-src], img[data-original], source[srcset]').forEach(node => {
-      const raw = node.getAttribute("src") ||
-        node.getAttribute("data-src") ||
-        node.getAttribute("data-original") ||
-        node.getAttribute("srcset")?.split(",")[0]?.trim().split(/\s+/)[0];
-      add(raw);
+    const selectors = [
+      '[itemprop="image"]', '[data-testid*="product"] img', '[class*="product"] img',
+      '[id*="product"] img', 'main img', 'article img', 'img'
+    ];
+    const seen = new Set();
+    selectors.forEach((selector, index) => {
+      doc.querySelectorAll(selector).forEach(node => {
+        if (seen.has(node)) return;
+        seen.add(node);
+        const srcset = node.getAttribute("srcset") || node.getAttribute("data-srcset") || "";
+        const bestSet = srcset.split(",").map(x => x.trim().split(/\s+/))
+          .map(parts => ({ url: parts[0], width: parseInt(parts[1], 10) || 0 }))
+          .sort((a,b) => b.width - a.width)[0]?.url;
+        const raw = node.getAttribute("data-zoom-image") ||
+          node.getAttribute("data-large-image") ||
+          node.getAttribute("data-original") ||
+          node.getAttribute("data-src") ||
+          bestSet ||
+          node.getAttribute("src") ||
+          node.getAttribute("content");
+        const alt = (node.getAttribute("alt") || "").toLowerCase();
+        const weight = (index === 0 ? 13 : index === 1 ? 10 : index === 2 ? 8 : index === 3 ? 7 : index === 4 ? 5 : 0) +
+          (/product|produkt|artikel|shoe|schuh/i.test(alt) ? 5 : 0);
+        addCandidate(list, raw, pageUrl, weight);
+      });
     });
 
-    const unique = [...new Set(candidates)];
-    return unique.sort((a, b) => score(b) - score(a));
-  }
-
-  function score(url) {
-    let points = 0;
-    if (/product|artikel|pdp|item|media|image|\/p\//i.test(url)) points += 3;
-    if (/\.(?:jpe?g|webp|png|avif)(?:[?#]|$)/i.test(url)) points += 2;
-    if (/small|thumb|thumbnail|swatch|logo|icon/i.test(url)) points -= 5;
-    if (/1x1|pixel|tracking/i.test(url)) points -= 10;
-    return points;
+    // Manche Shops hinterlegen Bilder nur in HTML-Attributen oder Inline-JSON.
+    const rawMatches = html.match(/https?:\\?\/\\?\/[^"'\\s<>]+?\.(?:jpg|jpeg|png|webp|avif)(?:\?[^"'\\s<>]*)?/gi) || [];
+    rawMatches.slice(0, 100).forEach(url => addCandidate(list, url.replace(/\\\//g, "/"), pageUrl, 1));
+    return list.sort((a,b) => b.score - a.score).map(x => x.url).slice(0, 35);
   }
 
   async function fetchText(url, proxyBuilder) {
@@ -112,31 +128,49 @@
     try {
       const response = await fetch(proxyBuilder(url), {
         signal: controller.signal,
-        headers: { "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5" },
+        headers: { "Accept": "text/html,application/xhtml+xml,text/plain,*/*" },
         cache: "no-store"
       });
       if (!response.ok) throw new Error("HTTP " + response.status);
-      const text = await response.text();
-      if (!text || text.length < 100) throw new Error("Leere Produktseite");
-      return text;
-    } finally {
-      clearTimeout(timeout);
-    }
+      const body = await response.text();
+      if (!body || body.length < 80) throw new Error("Leere Produktseite");
+      return body;
+    } finally { clearTimeout(timeout); }
+  }
+
+  function imageLoads(url) {
+    return new Promise(resolve => {
+      const img = new Image();
+      let done = false;
+      const finish = ok => { if (done) return; done = true; clearTimeout(timer); img.onload = img.onerror = null; resolve(ok); };
+      const timer = setTimeout(() => finish(false), IMAGE_TIMEOUT);
+      img.referrerPolicy = "no-referrer";
+      img.onload = () => finish(img.naturalWidth > 40 && img.naturalHeight > 40);
+      img.onerror = () => finish(false);
+      img.src = url;
+    });
   }
 
   async function lookup(product) {
     let lastError = null;
+    const candidates = [];
     for (const proxy of PROXIES) {
       try {
         const html = await fetchText(product.url, proxy);
-        const images = extractImages(html, product.url);
-        if (images.length) return images[0];
-        lastError = new Error("Auf der Produktseite wurde kein Bild gefunden.");
-      } catch (error) {
-        lastError = error;
-      }
+        extractImages(html, product.url).forEach(url => {
+          if (!candidates.includes(url)) candidates.push(url);
+        });
+        // Sobald valide Produktbilder gefunden wurden, trotzdem zuerst alle Kandidaten testen.
+        if (candidates.length >= 12) break;
+      } catch (error) { lastError = error; }
     }
-    throw lastError || new Error("Bildsuche fehlgeschlagen.");
+
+    for (const candidate of candidates.slice(0, 25)) {
+      if (await imageLoads(candidate)) return candidate;
+    }
+    throw new Error(candidates.length
+      ? "Bilder gefunden, aber die Bildserver blockieren den Abruf."
+      : (lastError ? "Produktseite konnte nicht gelesen werden: " + lastError.message : "Auf der Produktseite wurden keine Bilder gefunden."));
   }
 
   function update(product, patch) {
@@ -149,11 +183,11 @@
     if (!force && product.imageUrl) return;
     if (!force && product.imageCheckedAt && Date.now() - product.imageCheckedAt < RETRY_AFTER) return;
     queued.add(product.id);
-    queue.push({ product, force });
+    queue.push({ product });
     processQueue();
   }
 
-  async function processQueue() {
+  function processQueue() {
     while (active < MAX_PARALLEL && queue.length) {
       const item = queue.shift();
       active++;
@@ -169,19 +203,9 @@
     update(product, { imageStatus: "searching", imageError: "" });
     try {
       const imageUrl = await lookup(product);
-      update(product, {
-        imageUrl,
-        imageStatus: "found",
-        imageCheckedAt: Date.now(),
-        imageError: ""
-      });
+      update(product, { imageUrl, imageStatus: "found", imageCheckedAt: Date.now(), imageError: "" });
     } catch (error) {
-      update(product, {
-        imageUrl: "",
-        imageStatus: "not-found",
-        imageCheckedAt: Date.now(),
-        imageError: String(error?.message || "Unbekannter Fehler").slice(0, 180)
-      });
+      update(product, { imageUrl: "", imageStatus: "not-found", imageCheckedAt: Date.now(), imageError: String(error?.message || "Unbekannter Fehler").slice(0, 180) });
     }
   }
 
@@ -189,23 +213,17 @@
     onUpdate = typeof callback === "function" ? callback : () => {};
     (Array.isArray(products) ? products : []).forEach(product => enqueue(product));
   }
-
   function search(product, callback) {
     if (typeof callback === "function") onUpdate = callback;
+    if (!product) return;
     product.imageCheckedAt = 0;
     enqueue(product, true);
   }
-
   function setManual(product, url, callback) {
     if (typeof callback === "function") onUpdate = callback;
     const imageUrl = validImage(url, product.url);
     if (!imageUrl) throw new Error("Bitte gib eine gültige Bild-URL ein.");
-    update(product, {
-      imageUrl,
-      imageStatus: "manual",
-      imageCheckedAt: Date.now(),
-      imageError: ""
-    });
+    update(product, { imageUrl, imageStatus: "manual", imageCheckedAt: Date.now(), imageError: "" });
   }
 
   window.ProductImages = { start, search, setManual };
