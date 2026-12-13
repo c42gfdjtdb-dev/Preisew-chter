@@ -179,7 +179,7 @@ $("#productForm").addEventListener("submit", e => {
   if (!validUrl(url)) return notify("Bitte gib eine gültige http://- oder https://-URL ein.");
   const price=priceFromInput(raw);
   if (Number.isNaN(price)) return notify("Bitte gib einen gültigen Preis ein.");
-  const p={id:id(),name,url,categoryId,priceHistory:price===null?[]:[{price,date:new Date().toISOString()}],imageUrl:null,imageLookupAt:0,imageSearchVersion:2};
+  const p={id:id(),name,url,categoryId,priceHistory:price===null?[]:[{price,date:new Date().toISOString()}],imageUrl:null,imageLookupAt:0,imageSearchVersion:0};
   state.products.unshift(p);state.selectedCategoryId="all";state.selectedProductId=p.id;
   e.target.reset();save();render();notify("Produkt wurde gespeichert.");enqueueImage(p);
 });
