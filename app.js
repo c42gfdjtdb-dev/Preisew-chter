@@ -17,7 +17,7 @@ function loadState() {
     if (!categories.length) categories.push(fallback.categories[0]);
     const validIds = new Set(categories.map(c => c.id));
     const products = raw.products.filter(p => p && typeof p.name === "string" && typeof p.url === "string").map(p => {
-      const { imageUrl, manualImage, imageLookupAt, imageSearchVersion, imageSearchExhausted, imageLoading, imageQueued, ...clean } = p;
+      const { imageLoading, imageQueued, ...clean } = p;
       return {
       ...clean, id: String(p.id || id()), name: p.name, url: p.url,
       categoryId: validIds.has(String(p.categoryId)) ? String(p.categoryId) : categories[0].id,
@@ -94,7 +94,11 @@ function renderProducts() {
   $("#emptyProducts").classList.toggle("visible", products.length === 0);
   $("#productList").innerHTML = products.map(p => {
     const price = latestPrice(p);
+    const imageMarkup = p.imageUrl
+      ? `<img class="product-image" src="${esc(p.imageUrl)}" alt="${esc(p.name)}" loading="lazy" referrerpolicy="no-referrer">`
+      : `<div class="product-image-placeholder ${p.imageStatus === "searching" ? "is-searching" : ""}">${p.imageStatus === "searching" ? "Suche…" : p.imageStatus === "not-found" ? "Kein Bild" : "Bild"}</div>`;
     return `<article class="product-card ${state.selectedProductId === p.id ? "selected" : ""}">
+      <div class="product-image-wrap">${imageMarkup}</div>
       <div class="product-info">
         <button class="product-name" type="button" data-action="select-product" data-id="${esc(p.id)}">${esc(p.name)}</button>
         <span class="product-category">${esc(categoryName(p.categoryId))}</span>
@@ -105,6 +109,8 @@ function renderProducts() {
       <div class="product-actions">
         <select aria-label="Kategorie ändern" data-action="move-product" data-id="${esc(p.id)}">${state.categories.map(c => `<option value="${esc(c.id)}" ${p.categoryId === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
         <button type="button" data-action="add-price" data-id="${esc(p.id)}">＋ Preis</button>
+        <button type="button" data-action="retry-image" data-id="${esc(p.id)}">Bild suchen</button>
+        <button type="button" data-action="manual-image" data-id="${esc(p.id)}">Bild-URL</button>
         <button type="button" data-action="edit-product" data-id="${esc(p.id)}">Bearbeiten</button>
         <button type="button" class="delete-product" data-action="delete-product" data-id="${esc(p.id)}">Löschen</button>
       </div>
@@ -164,9 +170,10 @@ $("#productForm").addEventListener("submit", e => {
   if (!validUrl(url)) return notify("Bitte gib eine gültige http://- oder https://-URL ein.");
   const price=priceFromInput(raw);
   if (Number.isNaN(price)) return notify("Bitte gib einen gültigen Preis ein.");
-  const p={id:id(),name,url,categoryId,priceHistory:price===null?[]:[{price,date:new Date().toISOString()}]};
+  const p={id:id(),name,url,categoryId,imageUrl:"",imageStatus:"pending",imageCheckedAt:0,priceHistory:price===null?[]:[{price,date:new Date().toISOString()}]};
   state.products.unshift(p);state.selectedCategoryId="all";state.selectedProductId=p.id;
-  e.target.reset();save();render();notify("Produkt wurde gespeichert.");
+  e.target.reset();save();render();notify("Produkt wurde gespeichert. Bildsuche gestartet.");
+  window.ProductImages?.search(p, imageUpdate);
 });
 $("#productSearch").addEventListener("input",renderProducts);
 $("#jumpToAdd").addEventListener("click",()=>{$("#addPanel").scrollIntoView({behavior:"smooth",block:"center"});$("#productName").focus({preventScroll:true});});
@@ -185,9 +192,23 @@ document.addEventListener("click",e=>{
   if(action==="edit-product"&&p){
     const name=prompt("Produktname:",p.name);if(name===null||!name.trim())return;
     const url=prompt("Produkt-URL:",p.url);if(url===null)return;if(!validUrl(url.trim()))return notify("Die URL ist ungültig.");
+    const changedUrl = p.url !== url.trim();
     p.name=name.trim();
     p.url=url.trim();
-    save();render();notify("Produkt aktualisiert.");return;
+    if(changedUrl){p.imageUrl="";p.imageStatus="pending";p.imageCheckedAt=0;}
+    save();render();notify("Produkt aktualisiert.");
+    if(changedUrl)window.ProductImages?.search(p,imageUpdate);
+    return;
+  }
+  if(action==="retry-image"&&p){
+    window.ProductImages?.search(p,imageUpdate);notify("Bildsuche gestartet.");return;
+  }
+  if(action==="manual-image"&&p){
+    const value=prompt("Direkte Bild-URL eingeben (https://…):",p.imageUrl||"");
+    if(value===null)return;
+    try{window.ProductImages?.setManual(p,value,imageUpdate);save();renderProducts();notify("Produktbild gespeichert.");}
+    catch(error){notify(error.message||"Ungültige Bild-URL.");}
+    return;
   }
   if(action==="delete-product"&&p){
     if(!confirm(`„${p.name}“ und den Preisverlauf wirklich löschen?`))return;
@@ -212,6 +233,7 @@ document.addEventListener("change",e=>{
   const p=state.products.find(x=>x.id===s.dataset.id);if(!p)return;p.categoryId=s.value;save();render();notify("Kategorie geändert.");
 });
 
+function imageUpdate() { save(); renderProducts(); }
 function exportBackup() {
   const payload={format:"PreisWächter-Backup",version:1,exportedAt:new Date().toISOString(),data:{categories:state.categories,products:state.products,selectedCategoryId:state.selectedCategoryId,selectedProductId:state.selectedProductId}};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
@@ -228,8 +250,8 @@ function importBackup(file) {
       const cleanCategories=data.categories.filter(c=>c&&typeof c.name==="string").map(c=>({id:String(c.id||id()),name:c.name}));
       if(!cleanCategories.length)throw new Error("Keine Kategorien gefunden");
       const valid=new Set(cleanCategories.map(c=>c.id));
-      const cleanProducts=data.products.filter(p=>p&&typeof p.name==="string"&&typeof p.url==="string").map(p=>{const {imageUrl,manualImage,imageLookupAt,imageSearchVersion,imageSearchExhausted,imageLoading,imageQueued,...clean}=p;return {...clean,id:String(p.id||id()),categoryId:valid.has(String(p.categoryId))?String(p.categoryId):cleanCategories[0].id,priceHistory:Array.isArray(p.priceHistory)?p.priceHistory:[]};});
-      state.categories.splice(0,state.categories.length,...cleanCategories);state.products.splice(0,state.products.length,...cleanProducts);state.selectedCategoryId="all";state.selectedProductId=cleanProducts[0]?.id||null;save();render();notify("Backup erfolgreich importiert.");
+      const cleanProducts=data.products.filter(p=>p&&typeof p.name==="string"&&typeof p.url==="string").map(p=>({...p,id:String(p.id||id()),categoryId:valid.has(String(p.categoryId))?String(p.categoryId):cleanCategories[0].id,priceHistory:Array.isArray(p.priceHistory)?p.priceHistory:[]}));
+      state.categories.splice(0,state.categories.length,...cleanCategories);state.products.splice(0,state.products.length,...cleanProducts);state.selectedCategoryId="all";state.selectedProductId=cleanProducts[0]?.id||null;save();render();window.ProductImages?.start(state.products,imageUpdate);notify("Backup importiert. Fehlende Bilder werden gesucht.");
     }catch(err){console.error(err);notify("Diese Backup-Datei ist ungültig.");}
   };
   reader.readAsText(file);
@@ -239,3 +261,4 @@ $("#importButton").addEventListener("click",()=>$("#importFile").click());
 $("#importFile").addEventListener("change",e=>{importBackup(e.target.files?.[0]);e.target.value="";});
 
 render();
+window.ProductImages?.start(state.products, imageUpdate);
