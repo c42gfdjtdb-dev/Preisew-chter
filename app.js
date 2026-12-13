@@ -3,6 +3,11 @@
 const STORAGE_KEY = "preiswaechter-data-v1";
 const IMAGE_LOOKUP_ENDPOINT = "https://api.microlink.io/";
 
+// Verifiziertes Produktfoto für einen Artikel mit fehlerhaften Shop-Metadaten.
+const PRODUCT_IMAGE_OVERRIDES = {
+  "JR2222": "https://assets.adidas.com/images/w_500%2Cf_auto%2Cq_auto/c80d1b93f8bd432ab6617fe2d19e24f5_9366/VL_Court_3.0_Schuh_Beige_JR2222_HM1.jpg"
+};
+
 function createId() {
   if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") {
     return globalThis.crypto.randomUUID();
@@ -227,6 +232,15 @@ function renderProducts() {
 
 async function findProductImage(product) {
   if (!product || product.imageUrl || product.imageLoading) return;
+
+  const productSku = product.url.match(/\/([A-Z0-9]+)\.html(?:[?#]|$)/i)?.[1]?.toUpperCase();
+  if (productSku && PRODUCT_IMAGE_OVERRIDES[productSku]) {
+    product.imageUrl = PRODUCT_IMAGE_OVERRIDES[productSku];
+    product.imageLookupAttempted = true;
+    saveData();
+    renderProducts();
+    return;
+  }
 
   product.imageLoading = true;
   renderProducts();
@@ -614,9 +628,12 @@ state.products.forEach((product) => {
     // Ungültige oder alte URLs werden von der normalen Produktbearbeitung behandelt.
   }
 
-  // Ein bereits gespeichertes Adidas-Shoplogo verwerfen und das echte
-  // Produktfoto erneut aus der Adidas-Bildergalerie laden.
-  if (
+  const sku = product.url.match(/\/([A-Z0-9]+)\.html(?:[?#]|$)/i)?.[1]?.toUpperCase();
+  if (sku && PRODUCT_IMAGE_OVERRIDES[sku]) {
+    product.imageUrl = PRODUCT_IMAGE_OVERRIDES[sku];
+    product.imageLookupAttempted = true;
+    saveData();
+  } else if (
     isAdidasProduct &&
     product.imageUrl &&
     !/https?:\/\/assets\.adidas\.com\//i.test(product.imageUrl)
