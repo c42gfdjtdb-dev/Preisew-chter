@@ -95,7 +95,7 @@ function renderProducts() {
   $("#productList").innerHTML = products.map(p => {
     const price = latestPrice(p);
     const imageMarkup = p.imageUrl
-      ? `<img class="product-image" src="${esc(p.imageUrl)}" alt="${esc(p.name)}" data-product-id="${esc(p.id)}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin">`
+      ? `<img class="product-image" src="${esc(p.imageUrl)}" alt="${esc(p.name)}" data-product-id="${esc(p.id)}" data-original-url="${esc(p.manualImageUrl || p.imageUrl)}" data-fallback-index="0" loading="lazy" referrerpolicy="no-referrer">`
       : `<div class="product-image-placeholder ${p.imageStatus === "searching" ? "is-searching" : ""}">${p.imageStatus === "searching" ? "Suche…" : p.imageStatus === "not-found" ? "Kein Bild" : "Bild"}</div>`;
     return `<article class="product-card ${state.selectedProductId === p.id ? "selected" : ""}">
       <div class="product-image-wrap">${imageMarkup}</div>
@@ -239,10 +239,28 @@ document.addEventListener("error", e => {
   if (!img) return;
   const product = state.products.find(p => p.id === img.dataset.productId);
   if (!product) return;
-  if (product.imageStatus === "manual") product.manualImageUrl = product.imageUrl;
+
+  // Manuell eingetragene Bilder zuerst direkt und danach über zwei Bild-Proxys laden.
+  // So funktionieren auch Bildserver, die direkte Einbettungen oder Referrer blockieren.
+  if (product.imageStatus === "manual") {
+    const original = img.dataset.originalUrl || product.manualImageUrl || product.imageUrl;
+    product.manualImageUrl = original;
+    const fallbacks = [
+      "https://images.weserv.nl/?url=" + encodeURIComponent(original),
+      "https://wsrv.nl/?url=" + encodeURIComponent(original)
+    ];
+    const next = Number(img.dataset.fallbackIndex || 0);
+    if (next < fallbacks.length) {
+      img.dataset.fallbackIndex = String(next + 1);
+      img.src = fallbacks[next];
+      return;
+    }
+  }
+
+  if (product.imageStatus === "manual") product.manualImageUrl = img.dataset.originalUrl || product.manualImageUrl || product.imageUrl;
   product.imageUrl = "";
   product.imageStatus = "not-found";
-  product.imageError = "Das Bild konnte vom Bildserver nicht geladen werden. Prüfe die manuelle Bildadresse.";
+  product.imageError = "Das Bild konnte auch über alternative Bildserver nicht geladen werden. Prüfe, ob die Adresse direkt auf eine Bilddatei verweist.";
   save();
   renderProducts();
 }, true);
