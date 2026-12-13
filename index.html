@@ -1,117 +1,72 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="de">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Produkte, Preise und Preisverläufe verwalten.">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="Deine Produkte, Kategorien und Preisverläufe an einem Ort.">
   <title>PreisWächter</title>
+  <link rel="preconnect" href="https://api.microlink.io">
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="#" aria-label="PreisWächter Startseite">
-      <span class="brand-icon">€</span>
-      <span>PreisWächter</span>
-    </a>
-    <p class="topbar-note">Deine Produkte. Deine Preisübersicht.</p>
-  </header>
-
-  <div class="layout">
+  <div class="app-shell">
     <aside class="sidebar">
-      <section>
-        <div class="section-heading">
-          <h2>Kategorien</h2>
-        </div>
-
-        <nav id="categoryList" class="category-list" aria-label="Produktkategorien"></nav>
-
-        <form id="categoryForm" class="category-form">
-          <label for="categoryName">Kategorie hinzufügen</label>
-          <div class="inline-form">
-            <input id="categoryName" type="text" maxlength="40"
-                   placeholder="z. B. Computer" required>
-            <button type="submit" class="icon-button" aria-label="Kategorie hinzufügen">+</button>
-          </div>
-        </form>
-      </section>
-
-      <p class="storage-note">
-        Produkte und Preisverläufe werden in diesem Browser gespeichert.
-      </p>
+      <a class="brand" href="#" aria-label="PreisWächter Start">
+        <span class="brand-mark">€</span><span>Preis<span class="brand-light">Wächter</span></span>
+      </a>
+      <div class="side-label">DEINE SAMMLUNG</div>
+      <nav id="categoryList" class="category-list" aria-label="Kategorien"></nav>
+      <form id="categoryForm" class="new-category">
+        <input id="categoryName" maxlength="40" placeholder="Neue Kategorie …" aria-label="Name der neuen Kategorie" required>
+        <button class="add-category" type="submit" aria-label="Kategorie hinzufügen">+</button>
+      </form>
+      <div class="sidebar-bottom">
+        <div class="storage-status"><span class="status-dot"></span><span>Speicherung auf diesem Gerät</span></div>
+        <button id="exportButton" class="side-tool" type="button">↥ <span>Backup exportieren</span></button>
+        <button id="importButton" class="side-tool" type="button">↧ <span>Backup importieren</span></button>
+        <input id="importFile" type="file" accept="application/json,.json" hidden>
+      </div>
     </aside>
 
-    <main class="main-content">
-      <section class="page-heading">
-        <div>
-          <p class="eyebrow">PREISVERGLEICH</p>
-          <h1>Meine Produkte</h1>
-          <p class="muted">Behalte Produkte, Links und Preisentwicklungen im Blick.</p>
-        </div>
+    <main class="main">
+      <header class="topbar">
+        <div><div class="eyebrow">DEIN PERSÖNLICHER PREISÜBERBLICK</div><h1>Deine Produkte</h1></div>
+        <div class="top-actions"><span id="productCount" class="count-pill">0 Produkte</span><button id="jumpToAdd" class="primary-button" type="button"><span>＋</span> Produkt hinzufügen</button></div>
+      </header>
+
+      <section class="summary-grid" aria-label="Übersicht">
+        <article class="summary-card"><span class="summary-icon violet">▦</span><div><span class="summary-label">Produkte</span><strong id="summaryProducts">0</strong></div></article>
+        <article class="summary-card"><span class="summary-icon blue">◫</span><div><span class="summary-label">Kategorien</span><strong id="summaryCategories">0</strong></div></article>
+        <article class="summary-card"><span class="summary-icon green">↘</span><div><span class="summary-label">Niedrigster Preis</span><strong id="summaryLowest">–</strong></div></article>
       </section>
 
-      <section class="panel">
-        <h2>Produkt hinzufügen</h2>
+      <section id="addPanel" class="panel add-panel">
+        <div class="panel-heading"><div><div class="eyebrow">NEU IN DEINER LISTE</div><h2>Produkt hinzufügen</h2></div><span class="step-badge">01</span></div>
         <form id="productForm" class="product-form">
-          <div class="form-field">
-            <label for="productName">Produktname</label>
-            <input id="productName" type="text" maxlength="100"
-                   placeholder="z. B. Kopfhörer Modell X" required>
-          </div>
-
-          <div class="form-field">
-            <label for="productUrl">Produkt-URL</label>
-            <input id="productUrl" type="url" placeholder="https://shop.de/produkt"
-                   required>
-          </div>
-
-          <div class="form-field">
-            <label for="productCategory">Kategorie</label>
-            <select id="productCategory" required></select>
-          </div>
-
-          <div class="form-field">
-            <label for="productPrice">Aktueller Preis (€), optional</label>
-            <input id="productPrice" type="number" min="0" step="0.01"
-                   placeholder="z. B. 99,99">
-          </div>
-
-          <button type="submit" class="primary-button">Produkt speichern</button>
+          <label class="field"><span>Produktname</span><input id="productName" maxlength="120" placeholder="z. B. Adidas VL Court 3.0" required></label>
+          <label class="field field-url"><span>Produkt-URL</span><input id="productUrl" type="url" placeholder="https://…" required></label>
+          <label class="field"><span>Kategorie</span><select id="productCategory" required></select></label>
+          <label class="field field-price"><span>Aktueller Preis (€)</span><input id="productPrice" inputmode="decimal" type="number" min="0" step="0.01" placeholder="Optional"></label>
+          <button class="primary-button submit-product" type="submit">Produkt speichern <span>→</span></button>
         </form>
+        <p class="form-hint">Das Produktbild wird – sofern der Shop es bereitstellt – automatisch gesucht. Preise trägst du selbst ein.</p>
       </section>
 
-      <section class="panel">
-        <div class="section-heading product-heading">
-          <div>
-            <h2>Produktliste</h2>
-            <p id="productCount" class="muted small-text"></p>
-          </div>
-        </div>
-        <div id="productList" class="product-list"></div>
-        <p id="emptyProducts" class="empty-state" hidden>
-          Noch keine Produkte. Füge oben dein erstes Produkt hinzu.
-        </p>
+      <section class="panel products-panel">
+        <div class="panel-heading"><div><div class="eyebrow">DEINE MERKLISTE</div><h2 id="listTitle">Alle Produkte</h2></div><input id="productSearch" class="search-input" type="search" placeholder="⌕  Produkte suchen …" aria-label="Produkte suchen"></div>
+        <div id="productList" class="product-grid"></div>
+        <div id="emptyProducts" class="empty-state"><div class="empty-illustration">◇</div><strong>Noch keine Produkte</strong><span>Füge dein erstes Produkt hinzu, um loszulegen.</span></div>
       </section>
 
       <section class="panel chart-panel">
-        <div class="section-heading">
-          <div>
-            <h2>Preisentwicklung</h2>
-            <p id="chartSubtitle" class="muted small-text">
-              Wähle ein Produkt aus der Liste.
-            </p>
-          </div>
-        </div>
-        <div id="chartContainer" class="chart-container">
-          <p class="empty-state">Noch keine Preisdaten vorhanden.</p>
-        </div>
+        <div class="panel-heading"><div><div class="eyebrow">PREIS IM ZEITVERLAUF</div><h2>Preisentwicklung</h2><p id="chartSubtitle" class="subheading">Wähle ein Produkt aus deiner Liste.</p></div><span class="chart-symbol">⌁</span></div>
+        <div id="chartContainer" class="chart-container"><div class="chart-empty">Noch keine Preisdaten vorhanden.</div></div>
       </section>
-
-      <footer class="footer">
-        PreisWächter speichert Daten lokal in deinem Browser. Das ist kein
-        automatischer Shop-Crawler.
-      </footer>
+      <footer>PreisWächter · Deine Preisübersicht bleibt privat auf diesem Gerät.</footer>
     </main>
   </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
