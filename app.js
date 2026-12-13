@@ -1,16 +1,9 @@
 "use strict";
 
 const STORAGE_KEY = "preiswaechter-data-v1";
-const IMAGE_API = "https://api.microlink.io/";
-const PRODUCT_IMAGE_OVERRIDES = {
-  "JR2222": "https://assets.adidas.com/images/w_500%2Cf_auto%2Cq_auto/c80d1b93f8bd432ab6617fe2d19e24f5_9366/VL_Court_3.0_Schuh_Beige_JR2222_HM1.jpg"
-};
 const $ = (selector) => document.querySelector(selector);
 const state = loadState();
 let toastTimer;
-let imageQueue = [];
-let imageWorkers = 0;
-const MAX_IMAGE_WORKERS = 2;
 
 function id() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -26,8 +19,7 @@ function loadState() {
     const products = raw.products.filter(p => p && typeof p.name === "string" && typeof p.url === "string").map(p => ({
       ...p, id: String(p.id || id()), name: p.name, url: p.url,
       categoryId: validIds.has(String(p.categoryId)) ? String(p.categoryId) : categories[0].id,
-      priceHistory: Array.isArray(p.priceHistory) ? p.priceHistory.filter(e => Number.isFinite(Number(e.price)) && e.date).map(e => ({ price: Number(e.price), date: e.date })) : [],
-      imageLoading: false, imageQueued: false
+      priceHistory: Array.isArray(p.priceHistory) ? p.priceHistory.filter(e => Number.isFinite(Number(e.price)) && e.date).map(e => ({ price: Number(e.price), date: e.date })) : []
     }));
     return { categories, products, selectedCategoryId: raw.selectedCategoryId === "all" || validIds.has(raw.selectedCategoryId) ? raw.selectedCategoryId : "all", selectedProductId: raw.selectedProductId || null };
   } catch (e) {
@@ -99,11 +91,7 @@ function renderProducts() {
   $("#emptyProducts").classList.toggle("visible", products.length === 0);
   $("#productList").innerHTML = products.map(p => {
     const price = latestPrice(p);
-    let image = p.imageUrl
-      ? `<img class="product-image" data-image-id="${esc(p.id)}" src="${esc(p.imageUrl)}" alt="${esc(p.name)}" loading="lazy" referrerpolicy="no-referrer"><div class="product-image-placeholder" hidden>Kein Bild verfügbar</div>`
-      : `<div class="product-image-placeholder">${p.imageLoading || p.imageQueued ? "Bild wird gründlich gesucht …" : `Kein Bild gefunden<br><button type="button" class="retry-image-button" data-action="retry-image" data-id="${esc(p.id)}">↻ Erneut suchen</button>`}</div>`;
     return `<article class="product-card ${state.selectedProductId === p.id ? "selected" : ""}">
-      <div class="product-image-wrap">${image}<button class="image-upload-button" ${p.imageSearchExhausted || p.manualImage || p.imageUrl ? "" : "hidden"} type="button" data-action="choose-image" data-id="${esc(p.id)}">${p.manualImage || p.imageUrl ? "Bild ändern" : "＋ Eigenes Bild als letzte Lösung"}</button><input type="file" accept="image/*" hidden data-action="manual-image-file" data-id="${esc(p.id)}"></div>
       <div class="product-info">
         <button class="product-name" type="button" data-action="select-product" data-id="${esc(p.id)}">${esc(p.name)}</button>
         <span class="product-category">${esc(categoryName(p.categoryId))}</span>
@@ -119,21 +107,6 @@ function renderProducts() {
       </div>
     </article>`;
   }).join("");
-  $("#productList").querySelectorAll(".product-image").forEach(img => {
-    img.addEventListener("error", () => {
-      const failedProduct = state.products.find(product => product.id === img.dataset.imageId);
-      if (failedProduct && !failedProduct.manualImage) {
-        failedProduct.imageUrl = null;
-        failedProduct.imageSearchExhausted = true;
-        failedProduct.imageSearchVersion = 2;
-        save();
-        renderProducts();
-        return;
-      }
-      img.hidden = true;
-      if (img.nextElementSibling) img.nextElementSibling.hidden = false;
-    }, { once:true });
-  });
   renderChart();
 }
 function renderChart() {
@@ -188,9 +161,9 @@ $("#productForm").addEventListener("submit", e => {
   if (!validUrl(url)) return notify("Bitte gib eine gültige http://- oder https://-URL ein.");
   const price=priceFromInput(raw);
   if (Number.isNaN(price)) return notify("Bitte gib einen gültigen Preis ein.");
-  const p={id:id(),name,url,categoryId,priceHistory:price===null?[]:[{price,date:new Date().toISOString()}],imageUrl:null,imageLookupAt:0,imageSearchVersion:0};
+  const p={id:id(),name,url,categoryId,priceHistory:price===null?[]:[{price,date:new Date().toISOString()}]};
   state.products.unshift(p);state.selectedCategoryId="all";state.selectedProductId=p.id;
-  e.target.reset();save();render();notify("Produkt wurde gespeichert.");enqueueImage(p);
+  e.target.reset();save();render();notify("Produkt wurde gespeichert.");
 });
 $("#productSearch").addEventListener("input",renderProducts);
 $("#jumpToAdd").addEventListener("click",()=>{$("#addPanel").scrollIntoView({behavior:"smooth",block:"center"});$("#productName").focus({preventScroll:true});});
@@ -200,17 +173,6 @@ document.addEventListener("click",e=>{
   if(action==="filter"){state.selectedCategoryId=targetId;render();return;}
   if(action==="select-product"){state.selectedProductId=targetId;renderProducts();return;}
   const p=state.products.find(x=>x.id===targetId);
-  if(action==="choose-image"&&p){
-    const fileInput=[...document.querySelectorAll('[data-action="manual-image-file"]')].find(input=>input.dataset.id===p.id);
-    fileInput?.click();
-    return;
-  }
-  if(action==="retry-image"&&p){
-    p.imageLookupAt=0;p.imageSearchExhausted=false;
-    enqueueImage(p, true);
-    notify("Wir suchen erneut nach einem Produktbild …");
-    return;
-  }
   if(action==="add-price"&&p){
     const value=prompt(`Neuen Preis für „${p.name}“ in Euro eingeben:`,latestPrice(p)?.price ?? "");
     if(value===null)return;const price=priceFromInput(value);
@@ -221,9 +183,7 @@ document.addEventListener("click",e=>{
     const name=prompt("Produktname:",p.name);if(name===null||!name.trim())return;
     const url=prompt("Produkt-URL:",p.url);if(url===null)return;if(!validUrl(url.trim()))return notify("Die URL ist ungültig.");
     p.name=name.trim();
-    const oldUrl=p.url;
     p.url=url.trim();
-    if(!p.manualImage && oldUrl!==p.url){p.imageUrl=null;p.imageLookupAt=0;p.imageSearchVersion=0;p.imageSearchExhausted=false;}
     save();render();if(!p.manualImage)enqueueImage(p);notify("Produkt aktualisiert.");return;
   }
   if(action==="delete-product"&&p){
@@ -245,241 +205,10 @@ document.addEventListener("click",e=>{
   }
 });
 document.addEventListener("change",e=>{
-  const fileInput=e.target.closest('[data-action="manual-image-file"]');
-  if(fileInput){
-    const p=state.products.find(x=>x.id===fileInput.dataset.id);
-    const file=fileInput.files?.[0];
-    fileInput.value="";
-    if(p&&file) setManualProductImage(p,file);
-    return;
-  }
   const s=e.target.closest('[data-action="move-product"]');if(!s)return;
   const p=state.products.find(x=>x.id===s.dataset.id);if(!p)return;p.categoryId=s.value;save();render();notify("Kategorie geändert.");
 });
 
-async function setManualProductImage(product,file) {
-  if(!file.type.startsWith("image/")) return notify("Bitte wähle eine Bilddatei aus.");
-  notify("Bild wird vorbereitet …");
-  try {
-    const dataUrl=await compressImage(file);
-    const previous={imageUrl:product.imageUrl,manualImage:product.manualImage,imageLookupAt:product.imageLookupAt};
-    product.imageUrl=dataUrl;
-    product.manualImage=true;
-    product.imageLookupAt=Date.now();
-    if(!save()){
-      product.imageUrl=previous.imageUrl;
-      product.manualImage=previous.manualImage;
-      product.imageLookupAt=previous.imageLookupAt;
-      return;
-    }
-    renderProducts();
-    notify("Eigenes Produktbild wurde gespeichert.");
-  } catch(error) {
-    console.error("Bild konnte nicht verarbeitet werden:",error);
-    notify("Das Bild konnte nicht geladen werden. Bitte wähle ein anderes Bild.");
-  }
-}
-function compressImage(file) {
-  return new Promise((resolve,reject)=>{
-    const objectUrl=URL.createObjectURL(file);
-    const image=new Image();
-    image.onload=()=>{
-      try {
-        const maxSize=520;
-        const scale=Math.min(1,maxSize/Math.max(image.naturalWidth,image.naturalHeight));
-        const canvas=document.createElement("canvas");
-        canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
-        canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
-        const context=canvas.getContext("2d");
-        if(!context) throw new Error("Canvas nicht verfügbar");
-        context.fillStyle="#ffffff";
-        context.fillRect(0,0,canvas.width,canvas.height);
-        context.drawImage(image,0,0,canvas.width,canvas.height);
-        canvas.toBlob(blob=>{
-          URL.revokeObjectURL(objectUrl);
-          if(!blob) return reject(new Error("Bildkomprimierung fehlgeschlagen"));
-          const reader=new FileReader();
-          reader.onload=()=>resolve(reader.result);
-          reader.onerror=()=>reject(new Error("Bild konnte nicht gelesen werden"));
-          reader.readAsDataURL(blob);
-        },"image/jpeg",0.78);
-      } catch(error) {
-        URL.revokeObjectURL(objectUrl);
-        reject(error);
-      }
-    };
-    image.onerror=()=>{URL.revokeObjectURL(objectUrl);reject(new Error("Bildformat wird nicht unterstützt"));};
-    image.src=objectUrl;
-  });
-}
-
-// Neue Bildersuche: Microlink-Metadaten plus wenige gezielte Produktbild-Felder.
-async function requestProductImage(productUrl, prerender = false) {
-  const params = new URLSearchParams({
-    url: productUrl,
-    prerender: prerender ? "true" : "auto",
-    "meta.image": "true",
-    "meta.logo": "false",
-    "data.ogImage.selector": 'meta[property="og:image"]',
-    "data.ogImage.attr": "content",
-    "data.ogImage.type": "image",
-    "data.twitterImage.selector": 'meta[name="twitter:image"]',
-    "data.twitterImage.attr": "content",
-    "data.twitterImage.type": "image",
-    "data.itempropImage.selector": 'meta[itemprop="image"]',
-    "data.itempropImage.attr": "content",
-    "data.itempropImage.type": "image",
-    "data.productImages.selectorAll": '.product-gallery img, .product-detail img, .product-media img, [data-testid*="product"] img, .swiper-slide img, img[itemprop="image"]',
-    "data.productImages.attr": "src",
-    "data.productImages.type": "image",
-    "data.lazyImages.selectorAll": "img[data-src]",
-    "data.lazyImages.attr": "data-src",
-    "data.lazyImages.type": "image"
-  });
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25000);
-  try {
-    const response = await fetch(IMAGE_API + "?" + params.toString(), {
-      headers: { Accept: "application/json" },
-      signal: controller.signal
-    });
-    if (!response.ok) throw new Error("Bilddienst antwortet mit HTTP " + response.status);
-    const result = await response.json();
-    if (result.status && result.status !== "success") {
-      throw new Error(result.message || result.status);
-    }
-    return result;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-function collectImageUrls(value, output = []) {
-  if (!value) return output;
-  if (Array.isArray(value)) {
-    value.forEach(item => collectImageUrls(item, output));
-  } else if (typeof value === "string") {
-    output.push(value);
-  } else if (typeof value === "object") {
-    if (typeof value.url === "string") output.push(value.url);
-    else if (typeof value.src === "string") output.push(value.src);
-  }
-  return output;
-}
-
-function isUsableProductImage(value) {
-  if (typeof value !== "string" || !/^https?:\/\//i.test(value)) return false;
-  try {
-    const url = new URL(value);
-    const file = (url.hostname + url.pathname).toLowerCase();
-    if (/logo|favicon|sprite|avatar|placeholder|tracking|pixel|icon|badge|spinner/.test(file)) return false;
-    if (/\.svg(?:$|[?#])/.test(file)) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function verifyProductImage(url) {
-  return new Promise(resolve => {
-    const image = new Image();
-    let finished = false;
-    const finish = result => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timeout);
-      image.onload = null;
-      image.onerror = null;
-      resolve(result);
-    };
-    const timeout = setTimeout(() => finish(false), 9000);
-    image.onload = () => finish(image.naturalWidth >= 120 && image.naturalHeight >= 90);
-    image.onerror = () => finish(false);
-    image.src = url;
-  });
-}
-
-async function findImageInResult(result) {
-  const data = result?.data || {};
-  // Reihenfolge: erkanntes Hauptbild, Open Graph/Twitter, strukturierte Daten,
-  // danach Bilder aus der eigentlichen Produktgalerie.
-  const values = [
-    data.image,
-    data.ogImage,
-    data.twitterImage,
-    data.itempropImage,
-    data.productImages,
-    data.lazyImages
-  ];
-  const urls = [...new Set(values.flatMap(value => collectImageUrls(value)).filter(isUsableProductImage))];
-  for (const url of urls) {
-    if (await verifyProductImage(url)) return url;
-  }
-  return null;
-}
-
-async function lookupImage(product) {
-  if (!product || product.imageUrl || product.manualImage || product.imageLoading) return;
-  const filename = (() => {
-    try {
-      const part = new URL(product.url).pathname.split("/").pop() || "";
-      return part.replace(/\.html?$/i, "").toUpperCase();
-    } catch { return ""; }
-  })();
-  if (filename && PRODUCT_IMAGE_OVERRIDES[filename]) {
-    product.imageUrl = PRODUCT_IMAGE_OVERRIDES[filename];
-    product.imageSearchVersion = 2;
-    product.imageSearchExhausted = false;
-    save();
-    renderProducts();
-    return;
-  }
-
-  product.imageLoading = true;
-  product.imageSearchExhausted = false;
-  renderProducts();
-  try {
-    let result = await requestProductImage(product.url, false);
-    let imageUrl = await findImageInResult(result);
-    // Zweiter Durchlauf rendert Shops mit JavaScript-Galerien vollständig.
-    if (!imageUrl) {
-      result = await requestProductImage(product.url, true);
-      imageUrl = await findImageInResult(result);
-    }
-    if (imageUrl) product.imageUrl = imageUrl;
-  } catch (error) {
-    console.warn("Produktbild konnte nicht ermittelt werden:", product.name, error);
-  } finally {
-    product.imageLoading = false;
-    product.imageSearchVersion = 2;
-    product.imageSearchExhausted = !product.imageUrl;
-    product.imageLookupAt = Date.now();
-    save();
-    renderProducts();
-  }
-}
-
-function enqueueImage(product, force = false) {
-  if (!product || product.imageUrl || product.manualImage || product.imageLoading || product.imageQueued) return;
-  if (!force && Number(product.imageSearchVersion) >= 2) return;
-  product.imageQueued = true;
-  product.imageSearchExhausted = false;
-  imageQueue.push(product);
-  renderProducts();
-  runImageQueue();
-}
-
-function runImageQueue() {
-  while (imageWorkers < MAX_IMAGE_WORKERS && imageQueue.length) {
-    const product = imageQueue.shift();
-    product.imageQueued = false;
-    imageWorkers++;
-    lookupImage(product).finally(() => {
-      imageWorkers--;
-      runImageQueue();
-    });
-  }
-}
 function exportBackup() {
   const payload={format:"PreisWächter-Backup",version:1,exportedAt:new Date().toISOString(),data:{categories:state.categories,products:state.products,selectedCategoryId:state.selectedCategoryId,selectedProductId:state.selectedProductId}};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
@@ -496,7 +225,7 @@ function importBackup(file) {
       const cleanCategories=data.categories.filter(c=>c&&typeof c.name==="string").map(c=>({id:String(c.id||id()),name:c.name}));
       if(!cleanCategories.length)throw new Error("Keine Kategorien gefunden");
       const valid=new Set(cleanCategories.map(c=>c.id));
-      const cleanProducts=data.products.filter(p=>p&&typeof p.name==="string"&&typeof p.url==="string").map(p=>({...p,id:String(p.id||id()),categoryId:valid.has(String(p.categoryId))?String(p.categoryId):cleanCategories[0].id,priceHistory:Array.isArray(p.priceHistory)?p.priceHistory:[],imageLoading:false,imageQueued:false}));
+      const cleanProducts=data.products.filter(p=>p&&typeof p.name==="string"&&typeof p.url==="string").map(p=>({...p,id:String(p.id||id()),categoryId:valid.has(String(p.categoryId))?String(p.categoryId):cleanCategories[0].id,priceHistory:Array.isArray(p.priceHistory)?p.priceHistory:[]}));
       state.categories.splice(0,state.categories.length,...cleanCategories);state.products.splice(0,state.products.length,...cleanProducts);state.selectedCategoryId="all";state.selectedProductId=cleanProducts[0]?.id||null;save();render();notify("Backup erfolgreich importiert.");
     }catch(err){console.error(err);notify("Diese Backup-Datei ist ungültig.");}
   };
@@ -507,5 +236,3 @@ $("#importButton").addEventListener("click",()=>$("#importFile").click());
 $("#importFile").addEventListener("change",e=>{importBackup(e.target.files?.[0]);e.target.value="";});
 
 render();
-// Bestehende Produkte werden einmal mit der neuen Suchroutine neu geprüft.
-state.products.forEach(p=>{if(!p.imageUrl && !p.manualImage && Number(p.imageSearchVersion)<2)enqueueImage(p);});
