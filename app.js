@@ -226,21 +226,33 @@ function renderProducts() {
 }
 
 async function findProductImage(product) {
-  if (!product || product.imageUrl || product.imageLookupAttempted) return;
+  if (!product || product.imageUrl || product.imageLoading) return;
+
   product.imageLoading = true;
   renderProducts();
+
   try {
     const lookupUrl = `${IMAGE_LOOKUP_ENDPOINT}?url=${encodeURIComponent(product.url)}&data=image.url`;
-    const response = await fetch(lookupUrl, { headers: { Accept: "application/json" } });
-    if (!response.ok) throw new Error(`Bildsuche fehlgeschlagen: ${response.status}`);
+    const response = await fetch(lookupUrl, {
+      headers: { Accept: "application/json" }
+    });
+
+    if (!response.ok) {
+      throw new Error(`Bildsuche fehlgeschlagen: ${response.status}`);
+    }
+
     const result = await response.json();
     const imageUrl = result?.data?.image?.url;
-    if (typeof imageUrl === "string" && /^https?:\\/\\//i.test(imageUrl)) product.imageUrl = imageUrl;
+
+    if (typeof imageUrl === "string" && /^https?:\/\//i.test(imageUrl)) {
+      product.imageUrl = imageUrl;
+    }
   } catch (error) {
     console.warn(`Kein Produktbild für „${product.name}“ gefunden.`, error);
   } finally {
     product.imageLoading = false;
-    product.imageLookupAttempted = true;
+    // Bei einem Fehlschlag beim nächsten Seitenaufruf erneut versuchen.
+    product.imageLookupAttempted = Boolean(product.imageUrl);
     saveData();
     renderProducts();
   }
@@ -561,3 +573,11 @@ document.addEventListener("change", (event) => {
 });
 
 render();
+
+// Auch bereits gespeicherte Produkte erhalten beim Öffnen der Seite ein Bild,
+// sofern bisher noch keines gefunden wurde.
+state.products.forEach((product) => {
+  if (!product.imageUrl && !product.imageLookupAttempted) {
+    findProductImage(product);
+  }
+});
