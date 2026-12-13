@@ -95,7 +95,7 @@ function renderProducts() {
   $("#productList").innerHTML = products.map(p => {
     const price = latestPrice(p);
     const imageMarkup = p.imageUrl
-      ? `<img class="product-image" src="${esc(p.imageUrl)}" alt="${esc(p.name)}" data-product-id="${esc(p.id)}" loading="lazy" referrerpolicy="no-referrer">`
+      ? `<img class="product-image" src="${esc(p.imageUrl)}" alt="${esc(p.name)}" data-product-id="${esc(p.id)}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin">`
       : `<div class="product-image-placeholder ${p.imageStatus === "searching" ? "is-searching" : ""}">${p.imageStatus === "searching" ? "Suche…" : p.imageStatus === "not-found" ? "Kein Bild" : "Bild"}</div>`;
     return `<article class="product-card ${state.selectedProductId === p.id ? "selected" : ""}">
       <div class="product-image-wrap">${imageMarkup}</div>
@@ -205,7 +205,7 @@ document.addEventListener("click",e=>{
     window.ProductImages?.search(p,imageUpdate);notify("Bildsuche gestartet.");return;
   }
   if(action==="manual-image"&&p){
-    const value=prompt("Direkte Bild-URL eingeben (https://…):",p.imageUrl||"");
+    const value=prompt("Direkte Bild-URL eingeben (https://…):",p.manualImageUrl||p.imageUrl||"");
     if(value===null)return;
     try{window.ProductImages?.setManual(p,value,imageUpdate);save();renderProducts();notify("Produktbild gespeichert.");}
     catch(error){notify(error.message||"Ungültige Bild-URL.");}
@@ -239,9 +239,10 @@ document.addEventListener("error", e => {
   if (!img) return;
   const product = state.products.find(p => p.id === img.dataset.productId);
   if (!product) return;
+  if (product.imageStatus === "manual") product.manualImageUrl = product.imageUrl;
   product.imageUrl = "";
   product.imageStatus = "not-found";
-  product.imageError = "Das Bild konnte vom Bildserver nicht geladen werden.";
+  product.imageError = "Das Bild konnte vom Bildserver nicht geladen werden. Prüfe die manuelle Bildadresse.";
   save();
   renderProducts();
 }, true);
