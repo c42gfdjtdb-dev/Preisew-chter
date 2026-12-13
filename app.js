@@ -304,7 +304,7 @@ function compressImage(file) {
 
 async function lookupImage(p) {
   if(!p||p.imageUrl||p.imageLoading)return;
-  const sku=p.url.match(/\\/([A-Z0-9]+)\\.html(?:[?#]|$)/i)?.[1]?.toUpperCase();
+  let sku="";try{const file=new URL(p.url).pathname.split("/").pop()||"";sku=file.toUpperCase().endsWith(".HTML")?file.slice(0,-5).toUpperCase():"";}catch{}
   if(sku&&PRODUCT_IMAGE_OVERRIDES[sku]){
     p.imageUrl=PRODUCT_IMAGE_OVERRIDES[sku];
     p.imageLookupAttempted=true;
@@ -313,7 +313,7 @@ async function lookupImage(p) {
   p.imageLoading=true;renderProducts();
   try {
     const productUrl=new URL(p.url);
-    const isAdidasProduct=/(^|\\.)adidas\\.de$/i.test(productUrl.hostname);
+    const isAdidasProduct=productUrl.hostname==="adidas.de"||productUrl.hostname.endsWith(".adidas.de");
     const params=new URLSearchParams({url:p.url});
     const rules=[
       ...(isAdidasProduct?[
@@ -337,8 +337,8 @@ async function lookupImage(p) {
     const result=await response.json();
     let candidate=result?.data?.productImage?.url;
     if(!candidate&&!isAdidasProduct)candidate=result?.data?.image?.url;
-    if(typeof candidate==="string"&&/^https?:\\/\\//i.test(candidate)&&
-      (!isAdidasProduct||/(^|\\.)assets\\.adidas\\.com$/i.test(new URL(candidate).hostname))){
+    if(typeof candidate==="string"&&(candidate.startsWith("https://")||candidate.startsWith("http://"))&&
+      (!isAdidasProduct||(new URL(candidate).hostname==="assets.adidas.com"||new URL(candidate).hostname.endsWith(".assets.adidas.com")))){
       p.imageUrl=candidate;
     }
   } catch(err){
