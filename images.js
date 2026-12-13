@@ -46,6 +46,11 @@
     if (typeof value === "object") {
       for (const [key, child] of Object.entries(value)) {
         if (/^(image|images|thumbnailurl|contenturl)$/i.test(key)) {
+          if (typeof child === "object" && child !== null && !Array.isArray(child)) {
+            for (const imageKey of ["url", "contentUrl", "thumbnailUrl", "@id"]) {
+              if (typeof child[imageKey] === "string") collectJsonImages(child[imageKey], pageUrl, output, depth + 1);
+            }
+          }
           collectJsonImages(child, pageUrl, output, depth + 1);
         } else if (child && typeof child === "object") {
           collectJsonImages(child, pageUrl, output, depth + 1);
@@ -80,7 +85,7 @@
       } catch {}
     });
 
-    doc.querySelectorAll('img[src], img[data-src], img[data-original], source[srcset]').forEach(node => {
+    doc.querySelectorAll('img[src], img[srcset], img[data-src], img[data-original], source[srcset]').forEach(node => {
       const raw = node.getAttribute("src") ||
         node.getAttribute("data-src") ||
         node.getAttribute("data-original") ||
