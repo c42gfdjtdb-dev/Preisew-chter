@@ -100,7 +100,7 @@ function renderProducts() {
       ? `<img class="product-image" src="${esc(p.imageUrl)}" alt="${esc(p.name)}" loading="lazy" referrerpolicy="no-referrer"><div class="product-image-placeholder" hidden>Kein Bild verfügbar</div>`
       : `<div class="product-image-placeholder">${p.imageLoading || p.imageQueued ? "Bild wird gesucht …" : "Kein Bild gefunden"}</div>`;
     return `<article class="product-card ${state.selectedProductId === p.id ? "selected" : ""}">
-      <div class="product-image-wrap">${image}</div>
+      <div class="product-image-wrap">${image}<button class="image-upload-button" type="button" data-action="choose-image" data-id="${esc(p.id)}">${p.manualImage || p.imageUrl ? "Bild ändern" : "＋ Bild hinzufügen"}</button><input type="file" accept="image/*" hidden data-action="manual-image-file" data-id="${esc(p.id)}"></div>
       <div class="product-info">
         <button class="product-name" type="button" data-action="select-product" data-id="${esc(p.id)}">${esc(p.name)}</button>
         <span class="product-category">${esc(categoryName(p.categoryId))}</span>
@@ -112,8 +112,6 @@ function renderProducts() {
         <select aria-label="Kategorie ändern" data-action="move-product" data-id="${esc(p.id)}">${state.categories.map(c => `<option value="${esc(c.id)}" ${p.categoryId === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
         <button type="button" data-action="add-price" data-id="${esc(p.id)}">＋ Preis</button>
         <button type="button" data-action="edit-product" data-id="${esc(p.id)}">Bearbeiten</button>
-        <button type="button" data-action="choose-image" data-id="${esc(p.id)}">${p.manualImage || p.imageUrl ? "Bild ändern" : "Bild hinzufügen"}</button>
-        <input type="file" accept="image/*" hidden data-action="manual-image-file" data-id="${esc(p.id)}">
         <button type="button" class="delete-product" data-action="delete-product" data-id="${esc(p.id)}">Löschen</button>
       </div>
     </article>`;
