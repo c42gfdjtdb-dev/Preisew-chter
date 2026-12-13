@@ -22,7 +22,8 @@ function loadState() {
       ...clean, id: String(p.id || id()), name: p.name, url: p.url,
       categoryId: validIds.has(String(p.categoryId)) ? String(p.categoryId) : categories[0].id,
       priceHistory: Array.isArray(p.priceHistory) ? p.priceHistory.filter(e => Number.isFinite(Number(e.price)) && e.date).map(e => ({ price: Number(e.price), date: e.date })) : []
-    }));
+      };
+    });
     return { categories, products, selectedCategoryId: raw.selectedCategoryId === "all" || validIds.has(raw.selectedCategoryId) ? raw.selectedCategoryId : "all", selectedProductId: raw.selectedProductId || null };
   } catch (e) {
     console.warn("Gespeicherte Daten konnten nicht gelesen werden.", e);
