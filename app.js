@@ -233,6 +233,13 @@ function renderProducts() {
 async function findProductImage(product) {
   if (!product || product.imageUrl || product.imageLoading) return;
 
+  // Fehlgeschlagene Bildsuchen erst nach 24 Stunden erneut versuchen.
+  const imageRetryDelay = 24 * 60 * 60 * 1000;
+  if (
+    product.imageLookupAt &&
+    Date.now() - product.imageLookupAt < imageRetryDelay
+  ) return;
+
   const productSku = product.url.match(/\/([A-Z0-9]+)\.html(?:[?#]|$)/i)?.[1]?.toUpperCase();
   if (productSku && PRODUCT_IMAGE_OVERRIDES[productSku]) {
     product.imageUrl = PRODUCT_IMAGE_OVERRIDES[productSku];
@@ -298,8 +305,10 @@ async function findProductImage(product) {
     console.warn(`Kein Produktbild für „${product.name}“ gefunden.`, error);
   } finally {
     product.imageLoading = false;
-    // Bei einem Fehlschlag beim nächsten Seitenaufruf erneut versuchen.
+    // Erfolgreiche Bilder bleiben gespeichert. Fehlversuche erhalten eine
+    // 24-Stunden-Pause, damit Neuladen nicht ständig neue API-Abfragen startet.
     product.imageLookupAttempted = Boolean(product.imageUrl);
+    product.imageLookupAt = Date.now();
     saveData();
     renderProducts();
   }
@@ -620,7 +629,7 @@ render();
 
 // Bereits gespeicherte Produkte erhalten fehlende Bilder. Mehrere Suchen
 // laufen parallel, aber mit einem Limit, damit der Browser nicht überlastet wird.
-async function loadMissingProductImages(products, concurrency = 4) {
+async function loadMissingProductImages(products, concurrency = 5) {
   const queue = products.filter((product) => {
     let isAdidasProduct = false;
     try {
@@ -645,7 +654,11 @@ async function loadMissingProductImages(products, concurrency = 4) {
       product.imageLookupAttempted = false;
     }
 
-    return !product.imageUrl && !product.imageLookupAttempted;
+    const retryDelay = 24 * 60 * 60 * 1000;
+    const retryAllowed = !product.imageLookupAt ||
+      Date.now() - product.imageLookupAt >= retryDelay;
+
+    return !product.imageUrl && !product.imageLookupAttempted && retryAllowed;
   });
 
   saveData();
