@@ -221,9 +221,25 @@
   }
   function setManual(product, url, callback) {
     if (typeof callback === "function") onUpdate = callback;
-    const imageUrl = validImage(url, product.url);
-    if (!imageUrl) throw new Error("Bitte gib eine gültige Bild-URL ein.");
-    update(product, { imageUrl, imageStatus: "manual", imageCheckedAt: Date.now(), imageError: "" });
+    // Manuelle URLs werden bewusst weniger streng geprüft als automatisch gefundene
+    // Kandidaten: auch SVGs, CDN-URLs ohne Dateiendung und Query-Parameter sind erlaubt.
+    let cleaned = String(url ?? "").trim()
+      .replace(/^<|>$/g, "")
+      .replace(/^["']|["']$/g, "")
+      .replace(/&amp;/g, "&");
+    let parsed;
+    try { parsed = new URL(cleaned, product?.url); } catch {}
+    if (!parsed || !["http:", "https:"].includes(parsed.protocol) || !parsed.hostname) {
+      throw new Error("Bitte füge eine vollständige Bildadresse mit https:// oder http:// ein.");
+    }
+    const imageUrl = parsed.href;
+    update(product, {
+      imageUrl,
+      manualImageUrl: imageUrl,
+      imageStatus: "manual",
+      imageCheckedAt: Date.now(),
+      imageError: ""
+    });
   }
 
   window.ProductImages = { start, search, setManual };
