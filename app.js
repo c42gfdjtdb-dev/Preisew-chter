@@ -321,7 +321,7 @@ async function lookupImage(p) {
         if(!response.ok)throw new Error("Bilddienst nicht erreichbar");
         const result=await response.json();
         const candidate=result?.data?.productImage?.url||result?.data?.image?.url;
-        if(typeof candidate==="string"&&/^https?:\\/\\//i.test(candidate))p.imageUrl=candidate;
+        if(typeof candidate==="string"&&(candidate.startsWith("https://")||candidate.startsWith("http://")))p.imageUrl=candidate;
       } catch(err) {
         console.warn(`Bildsuche Versuch ${attempt+1} fehlgeschlagen:`,p.name,err);
       }
