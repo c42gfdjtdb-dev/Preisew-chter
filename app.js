@@ -16,8 +16,10 @@ function loadState() {
     const categories = raw.categories.filter(c => c && typeof c.name === "string").map(c => ({ id: String(c.id || id()), name: c.name.trim().slice(0,40) || "Kategorie" }));
     if (!categories.length) categories.push(fallback.categories[0]);
     const validIds = new Set(categories.map(c => c.id));
-    const products = raw.products.filter(p => p && typeof p.name === "string" && typeof p.url === "string").map(p => ({
-      ...p, id: String(p.id || id()), name: p.name, url: p.url,
+    const products = raw.products.filter(p => p && typeof p.name === "string" && typeof p.url === "string").map(p => {
+      const { imageUrl, manualImage, imageLookupAt, imageSearchVersion, imageSearchExhausted, imageLoading, imageQueued, ...clean } = p;
+      return {
+      ...clean, id: String(p.id || id()), name: p.name, url: p.url,
       categoryId: validIds.has(String(p.categoryId)) ? String(p.categoryId) : categories[0].id,
       priceHistory: Array.isArray(p.priceHistory) ? p.priceHistory.filter(e => Number.isFinite(Number(e.price)) && e.date).map(e => ({ price: Number(e.price), date: e.date })) : []
     }));
@@ -184,7 +186,7 @@ document.addEventListener("click",e=>{
     const url=prompt("Produkt-URL:",p.url);if(url===null)return;if(!validUrl(url.trim()))return notify("Die URL ist ungültig.");
     p.name=name.trim();
     p.url=url.trim();
-    save();render();if(!p.manualImage)enqueueImage(p);notify("Produkt aktualisiert.");return;
+    save();render();notify("Produkt aktualisiert.");return;
   }
   if(action==="delete-product"&&p){
     if(!confirm(`„${p.name}“ und den Preisverlauf wirklich löschen?`))return;
@@ -225,7 +227,7 @@ function importBackup(file) {
       const cleanCategories=data.categories.filter(c=>c&&typeof c.name==="string").map(c=>({id:String(c.id||id()),name:c.name}));
       if(!cleanCategories.length)throw new Error("Keine Kategorien gefunden");
       const valid=new Set(cleanCategories.map(c=>c.id));
-      const cleanProducts=data.products.filter(p=>p&&typeof p.name==="string"&&typeof p.url==="string").map(p=>({...p,id:String(p.id||id()),categoryId:valid.has(String(p.categoryId))?String(p.categoryId):cleanCategories[0].id,priceHistory:Array.isArray(p.priceHistory)?p.priceHistory:[]}));
+      const cleanProducts=data.products.filter(p=>p&&typeof p.name==="string"&&typeof p.url==="string").map(p=>{const {imageUrl,manualImage,imageLookupAt,imageSearchVersion,imageSearchExhausted,imageLoading,imageQueued,...clean}=p;return {...clean,id:String(p.id||id()),categoryId:valid.has(String(p.categoryId))?String(p.categoryId):cleanCategories[0].id,priceHistory:Array.isArray(p.priceHistory)?p.priceHistory:[]};});
       state.categories.splice(0,state.categories.length,...cleanCategories);state.products.splice(0,state.products.length,...cleanProducts);state.selectedCategoryId="all";state.selectedProductId=cleanProducts[0]?.id||null;save();render();notify("Backup erfolgreich importiert.");
     }catch(err){console.error(err);notify("Diese Backup-Datei ist ungültig.");}
   };
