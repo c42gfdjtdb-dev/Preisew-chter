@@ -98,7 +98,7 @@ function renderProducts() {
     const price = latestPrice(p);
     let image = p.imageUrl
       ? `<img class="product-image" src="${esc(p.imageUrl)}" alt="${esc(p.name)}" loading="lazy" referrerpolicy="no-referrer"><div class="product-image-placeholder" hidden>Kein Bild verfügbar</div>`
-      : `<div class="product-image-placeholder">${p.imageLoading || p.imageQueued ? "Bild wird gesucht …" : "Kein Bild gefunden"}</div>`;
+      : `<div class="product-image-placeholder">${p.imageLoading || p.imageQueued ? "Bild wird gesucht …" : `Kein Bild gefunden<br><button type="button" class="retry-image-button" data-action="retry-image" data-id="${esc(p.id)}">↻ Erneut suchen</button>`}</div>`;
     return `<article class="product-card ${state.selectedProductId === p.id ? "selected" : ""}">
       <div class="product-image-wrap">${image}<button class="image-upload-button" type="button" data-action="choose-image" data-id="${esc(p.id)}">${p.manualImage || p.imageUrl ? "Bild ändern" : "＋ Bild hinzufügen"}</button><input type="file" accept="image/*" hidden data-action="manual-image-file" data-id="${esc(p.id)}"></div>
       <div class="product-info">
@@ -191,6 +191,12 @@ document.addEventListener("click",e=>{
   if(action==="choose-image"&&p){
     const fileInput=[...document.querySelectorAll('[data-action="manual-image-file"]')].find(input=>input.dataset.id===p.id);
     fileInput?.click();
+    return;
+  }
+  if(action==="retry-image"&&p){
+    p.imageLookupAt=0;
+    enqueueImage(p);
+    notify("Wir suchen erneut nach einem Produktbild …");
     return;
   }
   if(action==="add-price"&&p){
@@ -297,22 +303,35 @@ async function lookupImage(p) {
   if(!p||p.imageUrl||p.imageLoading)return;
   p.imageLoading=true;renderProducts();
   try {
-    const params=new URLSearchParams({url:p.url});
-    const rules=[
-      {selector:'meta[property="og:image"]',attr:"content"},
-      {selector:'meta[name="twitter:image"]',attr:"content"},
-      {selector:'[itemprop="image"]',attr:"src"},
-      {selector:'[itemprop="image"]',attr:"content"}
-    ];
-    rules.forEach((r,i)=>{params.set(`data.productImage.${i}.selector`,r.selector);params.set(`data.productImage.${i}.attr`,r.attr);params.set(`data.productImage.${i}.type`,"image");});
-    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
-    let response;try{response=await fetch(IMAGE_API+"?"+params.toString(),{headers:{Accept:"application/json"},signal:controller.signal});}finally{clearTimeout(timeout);}
-    if(!response.ok)throw new Error("Bilddienst nicht erreichbar");
-    const result=await response.json();
-    const candidate=result?.data?.productImage?.url||result?.data?.image?.url;
-    if(typeof candidate==="string"&&/^https?:\/\//i.test(candidate))p.imageUrl=candidate;
-  } catch(err){console.warn("Produktbild konnte nicht geladen werden:",p.name,err);}
-  finally{p.imageLoading=false;p.imageLookupAt=Date.now();save();renderProducts();}
+    for(let attempt=0;attempt<2&&!p.imageUrl;attempt++){
+      if(attempt>0) await new Promise(resolve=>setTimeout(resolve,2500));
+      try {
+        const params=new URLSearchParams({url:p.url});
+        const rules=[
+          {selector:'meta[property="og:image"]',attr:"content"},
+          {selector:'meta[name="twitter:image"]',attr:"content"},
+          {selector:'[itemprop="image"]',attr:"src"},
+          {selector:'[itemprop="image"]',attr:"content"}
+        ];
+        rules.forEach((r,i)=>{params.set(`data.productImage.${i}.selector`,r.selector);params.set(`data.productImage.${i}.attr`,r.attr);params.set(`data.productImage.${i}.type`,"image");});
+        const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+        let response;
+        try{response=await fetch(IMAGE_API+"?"+params.toString(),{headers:{Accept:"application/json"},signal:controller.signal});}
+        finally{clearTimeout(timeout);}
+        if(!response.ok)throw new Error("Bilddienst nicht erreichbar");
+        const result=await response.json();
+        const candidate=result?.data?.productImage?.url||result?.data?.image?.url;
+        if(typeof candidate==="string"&&/^https?:\\/\\//i.test(candidate))p.imageUrl=candidate;
+      } catch(err) {
+        console.warn(`Bildsuche Versuch ${attempt+1} fehlgeschlagen:`,p.name,err);
+      }
+    }
+  } finally {
+    p.imageLoading=false;
+    p.imageLookupAt=Date.now();
+    save();
+    renderProducts();
+  }
 }
 function enqueueImage(p) {
   if(!p||p.imageUrl||p.imageLoading||p.imageQueued)return;
