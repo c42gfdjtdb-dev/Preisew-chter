@@ -12,3 +12,20 @@
 @media(max-width:390px){.summary-card{display:block}.summary-icon{margin-bottom:7px}.product-form{grid-template-columns:1fr}.field-url,.submit-product{grid-column:auto}.count-pill{font-size:10px}.top-actions .primary-button{padding:10px 11px}}
 /* Produktkarten ohne Bildbereich */
 .product-card{grid-template-columns:minmax(0,1fr)}
+
+
+/* Neue Produktbild-Karten */
+.product-card{grid-template-columns:112px minmax(0,1fr);align-items:start}
+.product-image-wrap{width:112px;height:112px;border-radius:10px;overflow:hidden;background:#f5f6fa;display:flex;align-items:center;justify-content:center}
+.product-image{display:block;width:100%;height:100%;object-fit:contain;background:#fff}
+.product-image-placeholder{width:100%;height:100%;display:grid;place-items:center;text-align:center;padding:8px;color:#929bad;font-size:11px;background:linear-gradient(145deg,#f7f8fc,#eef0f7)}
+.product-image-placeholder.is-searching{color:var(--violet);background:linear-gradient(145deg,#f2efff,#e8e4ff);animation:imagePulse 1.4s ease-in-out infinite alternate}
+@keyframes imagePulse{from{opacity:.65}to{opacity:1}}
+.product-info{min-width:0}
+.product-actions{grid-column:1/-1;flex-wrap:wrap}
+.product-actions button[data-action="retry-image"],.product-actions button[data-action="manual-image"]{color:var(--violet)}
+.product-list-tools{display:flex;justify-content:flex-end;margin:-5px 0 12px}
+.secondary-button{border:1px solid #e4e0ff;border-radius:8px;background:#f7f5ff;color:var(--violet);padding:8px 11px;font-size:11px;font-weight:700}
+.secondary-button:hover{background:#efecff;border-color:#c9c2ff}
+@media(max-width:760px){.product-card{grid-template-columns:86px minmax(0,1fr);gap:10px;padding:10px}.product-image-wrap{width:86px;height:86px}.product-actions{grid-column:1/-1;flex-wrap:wrap}.product-actions select{max-width:100px}}
+@media(max-width:390px){.product-card{grid-template-columns:76px minmax(0,1fr)}.product-image-wrap{width:76px;height:76px}}
