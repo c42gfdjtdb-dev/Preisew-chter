@@ -671,12 +671,12 @@ function loadMissingProductImages(products) {
   products.forEach((product) => {
     let isAdidasProduct = false;
     try {
-      isAdidasProduct = /(^|\\.)adidas\\.de$/i.test(new URL(product.url).hostname);
+      isAdidasProduct = /(^|\.)adidas\.de$/i.test(new URL(product.url).hostname);
     } catch {
       // Ungültige oder alte URLs überspringen.
     }
 
-    const sku = product.url.match(/\\/([A-Z0-9]+)\\.html(?:[?#]|$)/i)?.[1]?.toUpperCase();
+    const sku = product.url.match(/\/([A-Z0-9]+)\.html(?:[?#]|$)/i)?.[1]?.toUpperCase();
     if (sku && PRODUCT_IMAGE_OVERRIDES[sku]) {
       product.imageUrl = PRODUCT_IMAGE_OVERRIDES[sku];
       product.imageLookupAttempted = true;
@@ -686,7 +686,7 @@ function loadMissingProductImages(products) {
     if (
       isAdidasProduct &&
       product.imageUrl &&
-      !/https?:\\/\\/assets\\.adidas\\.com\\//i.test(product.imageUrl)
+      !/https?:\/\/assets\.adidas\.com\//i.test(product.imageUrl)
     ) {
       product.imageUrl = null;
       product.imageLookupAttempted = false;
