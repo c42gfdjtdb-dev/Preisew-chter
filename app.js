@@ -1,6 +1,7 @@
 "use strict";
 
 const STORAGE_KEY = "preiswaechter-data-v1";
+const IMAGE_LOOKUP_ENDPOINT = "https://api.microlink.io/";
 
 function createId() {
   if (globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") {
@@ -168,7 +169,14 @@ function renderProducts() {
 
     return `
       <article class="product-card ${state.selectedProductId === product.id ? "selected" : ""}">
-        <div>
+        <div class="product-image-wrap">
+          ${product.imageUrl
+            ? `<img class="product-image" src="${escapeHTML(product.imageUrl)}" alt="${escapeHTML(product.name)}" loading="lazy" referrerpolicy="no-referrer"
+                    onerror="this.hidden=true; this.nextElementSibling.hidden=false">
+               <div class="product-image-placeholder" hidden>Kein Bild</div>`
+            : `<div class="product-image-placeholder">${product.imageLoading ? "Bild wird gesucht …" : "Bild folgt"}</div>`}
+        </div>
+        <div class="product-info">
           <button class="product-name link-button" type="button"
                   data-action="select-product" data-id="${escapeHTML(product.id)}">
             ${escapeHTML(product.name)}
@@ -217,6 +225,26 @@ function renderProducts() {
   renderChart();
 }
 
+async function findProductImage(product) {
+  if (!product || product.imageUrl || product.imageLookupAttempted) return;
+  product.imageLoading = true;
+  renderProducts();
+  try {
+    const lookupUrl = `${IMAGE_LOOKUP_ENDPOINT}?url=${encodeURIComponent(product.url)}&data=image.url`;
+    const response = await fetch(lookupUrl, { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error(`Bildsuche fehlgeschlagen: ${response.status}`);
+    const result = await response.json();
+    const imageUrl = result?.data?.image?.url;
+    if (typeof imageUrl === "string" && /^https?:\\/\\//i.test(imageUrl)) product.imageUrl = imageUrl;
+  } catch (error) {
+    console.warn(`Kein Produktbild für „${product.name}“ gefunden.`, error);
+  } finally {
+    product.imageLoading = false;
+    product.imageLookupAttempted = true;
+    saveData();
+    renderProducts();
+  }
+}
 function getLatestPrice(product) {
   if (!Array.isArray(product.priceHistory) || product.priceHistory.length === 0) {
     return null;
@@ -349,6 +377,9 @@ categoryForm.addEventListener("submit", (event) => {
   categoryNameInput.value = "";
   saveData();
   render();
+state.products.forEach((product) => {
+  if (!product.imageUrl && !product.imageLookupAttempted) findProductImage(product);
+});
 });
 
 productForm.addEventListener("submit", (event) => {
@@ -393,6 +424,7 @@ productForm.addEventListener("submit", (event) => {
   productForm.reset();
   saveData();
   render();
+  findProductImage(product);
 });
 
 document.addEventListener("click", (event) => {
