@@ -71,10 +71,15 @@ function filteredProducts() {
 }
 function renderCategories() {
   const allCount = state.products.length;
-  const rows = [`<div class="category-row"><button class="category-button ${state.selectedCategoryId === "all" ? "active" : ""}" data-action="filter" data-id="all">Alle Produkte <span class="category-count">${allCount}</span></button></div>`];
+  const totalFor = products => products.reduce((sum, p) => {
+    const price = latestPrice(p);
+    return sum + (price && Number.isFinite(Number(price.price)) ? Number(price.price) : 0);
+  }, 0);
+  const rows = [`<div class="category-row"><button class="category-button ${state.selectedCategoryId === "all" ? "active" : ""}" data-action="filter" data-id="all"><span class="category-name">Alle Produkte</span><span class="category-total">${money(totalFor(state.products))}</span><span class="category-count">${allCount}</span></button></div>`];
   state.categories.forEach(c => {
-    const count = state.products.filter(p => p.categoryId === c.id).length;
-    rows.push(`<div class="category-row"><button class="category-button ${state.selectedCategoryId === c.id ? "active" : ""}" data-action="filter" data-id="${esc(c.id)}">${esc(c.name)}<span class="category-count">${count}</span></button><span class="category-actions"><button class="category-action" title="Umbenennen" data-action="rename-category" data-id="${esc(c.id)}">✎</button><button class="category-action" title="Löschen" data-action="delete-category" data-id="${esc(c.id)}">×</button></span></div>`);
+    const categoryProducts = state.products.filter(p => p.categoryId === c.id);
+    const count = categoryProducts.length;
+    rows.push(`<div class="category-row"><button class="category-button ${state.selectedCategoryId === c.id ? "active" : ""}" data-action="filter" data-id="${esc(c.id)}"><span class="category-name">${esc(c.name)}</span><span class="category-total">${money(totalFor(categoryProducts))}</span><span class="category-count">${count}</span></button><span class="category-actions"><button class="category-action" title="Umbenennen" data-action="rename-category" data-id="${esc(c.id)}">✎</button><button class="category-action" title="Löschen" data-action="delete-category" data-id="${esc(c.id)}">×</button></span></div>`);
   });
   $("#categoryList").innerHTML = rows.join("");
   $("#productCategory").innerHTML = state.categories.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
