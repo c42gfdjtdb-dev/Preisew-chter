@@ -29,3 +29,97 @@
 .secondary-button:hover{background:#efecff;border-color:#c9c2ff}
 @media(max-width:760px){.product-card{grid-template-columns:86px minmax(0,1fr);gap:10px;padding:10px}.product-image-wrap{width:86px;height:86px}.product-actions{grid-column:1/-1;flex-wrap:wrap}.product-actions select{max-width:100px}}
 @media(max-width:390px){.product-card{grid-template-columns:76px minmax(0,1fr)}.product-image-wrap{width:76px;height:76px}}
+
+
+/* Responsive Feinschliff für Desktop, iPad und Smartphones */
+img,svg{max-width:100%}
+button,input,select{touch-action:manipulation}
+.product-card,.panel,.summary-card{min-width:0}
+.product-actions button,.product-actions select,.category-action,.add-category,.side-tool{min-height:38px}
+@media (max-width: 900px){
+  .app-shell{grid-template-columns:minmax(0,1fr)}
+  .sidebar{position:relative;top:auto;height:auto;min-height:0;padding:20px clamp(16px,3vw,28px) 14px}
+  .brand{padding:0 4px 18px}
+  .category-list{display:flex;gap:7px;overflow-x:auto;overscroll-behavior-x:contain;padding:2px 1px 9px;scrollbar-width:thin}
+  .category-row{flex:0 0 auto;max-width: min(280px, 78vw)}
+  .category-button{white-space:nowrap;min-height:42px}
+  .category-actions{opacity:1}
+  .new-category{max-width:360px;margin:7px 0 0}
+  .sidebar-bottom{display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:12px}
+  .storage-status{margin-right:auto;padding:0}
+  .main{max-width:100%;padding:clamp(20px,3.5vw,36px) clamp(16px,3.5vw,34px) 24px}
+  .product-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .field-url{grid-column:1/-1}
+  .submit-product{grid-column:1/-1}
+  .product-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width: 640px){
+  .sidebar{padding:16px 14px 12px}
+  .brand{font-size:19px;padding-bottom:15px}
+  .side-label{padding-left:4px}
+  .category-row{max-width:82vw}
+  .category-button{gap:7px;padding:9px 10px;font-size:12px}
+  .category-total{font-size:10px}
+  .category-actions{display:none}
+  .sidebar-bottom{flex-wrap:wrap}
+  .storage-status{flex-basis:100%;padding-bottom:2px}
+  .side-tool{flex:1;text-align:center;padding:8px 5px}
+  .main{padding:20px 12px 22px}
+  .topbar{gap:13px}
+  h1{font-size:clamp(25px,7vw,32px)}
+  .top-actions{gap:8px}
+  .count-pill{padding:8px 10px;white-space:nowrap}
+  .top-actions .primary-button{white-space:nowrap;padding:10px 12px}
+  .summary-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+  .summary-card{min-width:0;padding:11px 8px;gap:7px}
+  .summary-icon{width:29px;height:29px;flex:none}
+  .summary-label{font-size:9px;line-height:1.25}
+  .summary-card strong{font-size:clamp(14px,4vw,17px);overflow-wrap:anywhere}
+  .panel{padding:15px 13px;border-radius:12px}
+  .panel-heading{gap:10px}
+  .panel h2{font-size:16px}
+  .product-form{grid-template-columns:minmax(0,1fr)}
+  .field-url,.submit-product{grid-column:auto}
+  .field input,.field select,.search-input{height:44px;font-size:14px}
+  .submit-product{height:44px}
+  .products-panel .panel-heading{align-items:stretch}
+  .search-input{max-width:none}
+  .product-list-tools{justify-content:stretch;margin-top:-3px}
+  .secondary-button{width:100%;min-height:42px}
+  .product-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+  .product-card{grid-template-columns:82px minmax(0,1fr);gap:10px;padding:10px}
+  .product-image-wrap{width:82px;height:82px}
+  .product-name{font-size:13px}
+  .product-price{font-size:17px}
+  .product-actions{gap:6px;padding-top:9px}
+  .product-actions button,.product-actions select{min-height:38px;padding:8px 9px;font-size:11px}
+  .product-actions select{max-width:none;flex:1 1 115px}
+  .product-actions .delete-product{margin-left:0}
+  .chart-container{min-height:150px;overflow:hidden}
+  .chart-container svg{min-width:0}
+  .toast{left:12px;right:12px;bottom:12px;text-align:center}
+}
+@media (max-width: 380px){
+  .summary-grid{grid-template-columns:1fr}
+  .summary-card{display:flex;padding:10px 12px}
+  .summary-icon{margin:0}
+  .top-actions{align-items:stretch;flex-direction:column}
+  .top-actions .primary-button{width:100%}
+  .count-pill{text-align:center}
+  .product-card{grid-template-columns:70px minmax(0,1fr)}
+  .product-image-wrap{width:70px;height:70px}
+  .product-actions button,.product-actions select{flex:1 1 100%}
+  .product-actions .delete-product{margin-left:0}
+  .panel-heading{flex-wrap:wrap}
+}
+@media (min-width: 901px) and (max-width: 1200px){
+  .app-shell{grid-template-columns:230px minmax(0,1fr)}
+  .sidebar{padding-left:15px;padding-right:15px}
+  .main{padding-left:clamp(18px,2.5vw,30px);padding-right:clamp(18px,2.5vw,30px)}
+  .product-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media (hover:none){
+  .category-actions{opacity:1}
+  .product-card:hover{box-shadow:none}
+  .product-actions button,.product-actions select,.side-tool,.category-button{ -webkit-tap-highlight-color:transparent}
+}
