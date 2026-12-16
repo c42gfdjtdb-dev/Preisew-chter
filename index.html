@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#101827">
   <meta name="description" content="Deine Produkte, Kategorien und Preisverläufe an einem Ort.">
   <title>PreisWächter</title>
-  <link rel="stylesheet" href="style.css?v=responsive-layout-1">
+  <link rel="stylesheet" href="style.css?v=priorities-system-1">
   <script src="images.js?v=responsive-layout-1" defer></script>
   <script src="app.js?v=responsive-layout-1" defer></script>
 </head>
@@ -21,6 +21,12 @@
       <form id="categoryForm" class="new-category">
         <input id="categoryName" maxlength="40" placeholder="Neue Kategorie …" aria-label="Name der neuen Kategorie" required>
         <button class="add-category" type="submit" aria-label="Kategorie hinzufügen">+</button>
+      </form>
+      <div class="side-label priority-heading">PRIORITÄTEN</div>
+      <nav id="priorityList" class="category-list priority-list" aria-label="Prioritäten"></nav>
+      <form id="priorityForm" class="new-category priority-form">
+        <input id="priorityName" maxlength="40" placeholder="Neue Priorität …" aria-label="Name der neuen Priorität" required>
+        <button class="add-category" type="submit" aria-label="Priorität hinzufügen">+</button>
       </form>
       <div class="sidebar-bottom">
         <div class="storage-status"><span class="status-dot"></span><span>Speicherung auf diesem Gerät</span></div>
@@ -47,7 +53,8 @@
         <form id="productForm" class="product-form">
           <label class="field"><span>Produktname</span><input id="productName" maxlength="120" placeholder="z. B. Adidas VL Court 3.0" required></label>
           <label class="field field-url"><span>Produkt-URL</span><input id="productUrl" type="url" placeholder="https://…" required></label>
-          <label class="field"><span>Kategorie</span><select id="productCategory" required></select></label>
+          <label class="field"><span>Hauptkategorie</span><select id="productCategory" required></select></label>
+          <label class="field"><span>Priorität (optional)</span><select id="productPriority"><option value="">Keine Priorität</option></select></label>
           <label class="field field-price"><span>Aktueller Preis (€)</span><input id="productPrice" inputmode="decimal" type="number" min="0" step="0.01" placeholder="Optional"></label>
           <button class="primary-button submit-product" type="submit">Produkt speichern <span>→</span></button>
         </form>
