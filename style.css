@@ -123,3 +123,23 @@ button,input,select{touch-action:manipulation}
   .product-card:hover{box-shadow:none}
   .product-actions button,.product-actions select,.side-tool,.category-button{ -webkit-tap-highlight-color:transparent}
 }
+
+
+/* Separate Prioritäten-Ebene: unabhängig von den Hauptkategorien */
+.priority-heading{margin-top:24px;padding-top:20px;border-top:1px solid #ffffff17}
+.priority-list .category-button:before{background:#e5a84b}
+.priority-list .category-button.active:before{background:#ffd17b;box-shadow:0 0 0 4px #ffd17b20}
+.priority-tag{display:inline-flex;align-items:center;margin-left:4px;padding:2px 6px;border-radius:5px;background:#fff4df;color:#a66a13;font-size:9px;font-weight:700}
+.product-actions select[data-action="move-priority"]{border-color:#f0dfbd}
+@media(max-width:900px){
+  .priority-heading{margin-top:15px;padding-top:13px}
+  .priority-list{display:flex;gap:7px;overflow-x:auto;overscroll-behavior-x:contain;padding:2px 1px 9px;scrollbar-width:thin}
+  .priority-list .category-row{flex:0 0 auto;max-width:min(280px,78vw)}
+  .priority-form{margin-top:5px}
+}
+@media(max-width:640px){
+  .priority-heading{margin-top:12px;padding-top:11px}
+  .priority-list .category-row{max-width:82vw}
+  .priority-list .category-button{gap:7px;padding:9px 10px;font-size:12px}
+  .product-actions select[data-action="move-priority"]{flex:1 1 115px;max-width:none}
+}
