@@ -217,8 +217,8 @@ $("#jumpToAdd").addEventListener("click",()=>{$("#addPanel").scrollIntoView({beh
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-action]");if(!b)return;
   const {action,id:targetId}=b.dataset;
-  if(action==="filter"){state.selectedCategoryId=targetId;render();return;}
-  if(action==="filter-priority"){state.selectedPriorityId=targetId;render();return;}
+  if(action==="filter"){state.selectedCategoryId=targetId;state.selectedPriorityId="all";render();return;}
+  if(action==="filter-priority"){state.selectedPriorityId=targetId;state.selectedCategoryId="all";render();return;}
   if(action==="select-product"){state.selectedProductId=targetId;renderProducts();return;}
   const p=state.products.find(x=>x.id===targetId);
   if(action==="add-price"&&p){
