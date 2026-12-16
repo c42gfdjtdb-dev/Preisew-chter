@@ -9,22 +9,27 @@ function id() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 function loadState() {
-  const fallback = { categories: [{ id: id(), name: "Allgemein" }], products: [], selectedCategoryId: "all", selectedProductId: null };
+  const fallback = { categories: [{ id: id(), name: "Allgemein" }], priorities: [{id:id(),name:"Weihnachten"},{id:id(),name:"Geburtstag"},{id:id(),name:"Ostern"}], products: [], selectedCategoryId: "all", selectedPriorityId: "all", selectedProductId: null };
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
     if (!raw || !Array.isArray(raw.categories) || !Array.isArray(raw.products)) return fallback;
     const categories = raw.categories.filter(c => c && typeof c.name === "string").map(c => ({ id: String(c.id || id()), name: c.name.trim().slice(0,40) || "Kategorie" }));
     if (!categories.length) categories.push(fallback.categories[0]);
+    const priorities = Array.isArray(raw.priorities)
+      ? raw.priorities.filter(p => p && typeof p.name === "string").map(p => ({id:String(p.id || id()),name:p.name.trim().slice(0,40) || "Priorität"}))
+      : [{id:id(),name:"Weihnachten"},{id:id(),name:"Geburtstag"},{id:id(),name:"Ostern"}];
+    const validPriorityIds = new Set(priorities.map(p => p.id));
     const validIds = new Set(categories.map(c => c.id));
     const products = raw.products.filter(p => p && typeof p.name === "string" && typeof p.url === "string").map(p => {
       const { imageLoading, imageQueued, ...clean } = p;
       return {
       ...clean, id: String(p.id || id()), name: p.name, url: p.url,
       categoryId: validIds.has(String(p.categoryId)) ? String(p.categoryId) : categories[0].id,
+      priorityId: validPriorityIds.has(String(p.priorityId)) ? String(p.priorityId) : "",
       priceHistory: Array.isArray(p.priceHistory) ? p.priceHistory.filter(e => Number.isFinite(Number(e.price)) && e.date).map(e => ({ price: Number(e.price), date: e.date })) : []
       };
     });
-    return { categories, products, selectedCategoryId: raw.selectedCategoryId === "all" || validIds.has(raw.selectedCategoryId) ? raw.selectedCategoryId : "all", selectedProductId: raw.selectedProductId || null };
+    return { categories, priorities, products, selectedCategoryId: raw.selectedCategoryId === "all" || validIds.has(raw.selectedCategoryId) ? raw.selectedCategoryId : "all", selectedPriorityId: raw.selectedPriorityId === "all" || validPriorityIds.has(raw.selectedPriorityId) ? raw.selectedPriorityId : "all", selectedProductId: raw.selectedProductId || null };
   } catch (e) {
     console.warn("Gespeicherte Daten konnten nicht gelesen werden.", e);
     return fallback;
@@ -60,14 +65,20 @@ function notify(message) {
 function categoryName(categoryId) {
   return state.categories.find(c => c.id === categoryId)?.name || "Ohne Kategorie";
 }
+function priorityName(priorityId) {
+  return state.priorities.find(p => p.id === priorityId)?.name || "";
+}
 function latestPrice(product) {
   const entries = product.priceHistory || [];
   return entries.reduce((latest, entry) => !latest || new Date(entry.date) > new Date(latest.date) ? entry : latest, null);
 }
 function filteredProducts() {
   const query = $("#productSearch").value.trim().toLocaleLowerCase("de");
-  return state.products.filter(p => (state.selectedCategoryId === "all" || p.categoryId === state.selectedCategoryId) &&
-    (!query || p.name.toLocaleLowerCase("de").includes(query) || p.url.toLocaleLowerCase("de").includes(query)));
+  return state.products.filter(p =>
+    (state.selectedCategoryId === "all" || p.categoryId === state.selectedCategoryId) &&
+    (state.selectedPriorityId === "all" || p.priorityId === state.selectedPriorityId) &&
+    (!query || p.name.toLocaleLowerCase("de").includes(query) || p.url.toLocaleLowerCase("de").includes(query))
+  );
 }
 function renderCategories() {
   const allCount = state.products.length;
@@ -82,15 +93,25 @@ function renderCategories() {
     rows.push(`<div class="category-row"><button class="category-button ${state.selectedCategoryId === c.id ? "active" : ""}" data-action="filter" data-id="${esc(c.id)}"><span class="category-name">${esc(c.name)}</span><span class="category-total">${money(totalFor(categoryProducts))}</span><span class="category-count">${count}</span></button><span class="category-actions"><button class="category-action" title="Umbenennen" data-action="rename-category" data-id="${esc(c.id)}">✎</button><button class="category-action" title="Löschen" data-action="delete-category" data-id="${esc(c.id)}">×</button></span></div>`);
   });
   $("#categoryList").innerHTML = rows.join("");
+  const priorityRows = [`<div class="category-row"><button class="category-button ${state.selectedPriorityId === "all" ? "active" : ""}" data-action="filter-priority" data-id="all"><span class="category-name">Alle Prioritäten</span><span class="category-count">${state.products.filter(p => p.priorityId).length}</span></button></div>`];
+  state.priorities.forEach(priority => {
+    const count = state.products.filter(p => p.priorityId === priority.id).length;
+    priorityRows.push(`<div class="category-row"><button class="category-button ${state.selectedPriorityId === priority.id ? "active" : ""}" data-action="filter-priority" data-id="${esc(priority.id)}"><span class="category-name">${esc(priority.name)}</span><span class="category-count">${count}</span></button><span class="category-actions"><button class="category-action" title="Umbenennen" data-action="rename-priority" data-id="${esc(priority.id)}">✎</button><button class="category-action" title="Löschen" data-action="delete-priority" data-id="${esc(priority.id)}">×</button></span></div>`);
+  });
+  $("#priorityList").innerHTML = priorityRows.join("");
   $("#productCategory").innerHTML = state.categories.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
   $("#productCategory").value = state.categories[0]?.id || "";
+  $("#productPriority").innerHTML = '<option value="">Keine Priorität</option>' + state.priorities.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
 }
 function renderProducts() {
   if (!state.selectedProductId || !state.products.some(p => p.id === state.selectedProductId)) {
     state.selectedProductId = state.products[0]?.id || null;
   }
   const products = filteredProducts();
-  $("#listTitle").textContent = state.selectedCategoryId === "all" ? "Alle Produkte" : categoryName(state.selectedCategoryId);
+  const titleParts = [];
+  if (state.selectedCategoryId !== "all") titleParts.push(categoryName(state.selectedCategoryId));
+  if (state.selectedPriorityId !== "all") titleParts.push(priorityName(state.selectedPriorityId));
+  $("#listTitle").textContent = titleParts.length ? titleParts.join(" · ") : "Alle Produkte";
   $("#productCount").textContent = `${state.products.length} ${state.products.length === 1 ? "Produkt" : "Produkte"}`;
   $("#summaryProducts").textContent = state.products.length;
   $("#summaryCategories").textContent = state.categories.length;
@@ -106,13 +127,14 @@ function renderProducts() {
       <div class="product-image-wrap">${imageMarkup}</div>
       <div class="product-info">
         <button class="product-name" type="button" data-action="select-product" data-id="${esc(p.id)}">${esc(p.name)}</button>
-        <span class="product-category">${esc(categoryName(p.categoryId))}</span>
+        <span class="product-category">${esc(categoryName(p.categoryId))}${p.priorityId && priorityName(p.priorityId) ? ` · <span class="priority-tag">${esc(priorityName(p.priorityId))}</span>` : ""}</span>
         <strong class="product-price">${price ? money(price.price) : "Preis fehlt"}</strong>
         <span class="product-date">${price ? "Aktualisiert: " + dateText(price.date) : "Noch kein Preiseintrag"}</span>
         <a class="product-link" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.url)}</a>
       </div>
       <div class="product-actions">
         <select aria-label="Kategorie ändern" data-action="move-product" data-id="${esc(p.id)}">${state.categories.map(c => `<option value="${esc(c.id)}" ${p.categoryId === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+        <select aria-label="Priorität ändern" data-action="move-priority" data-id="${esc(p.id)}"><option value="">Keine Priorität</option>${state.priorities.map(pr => `<option value="${esc(pr.id)}" ${p.priorityId === pr.id ? "selected" : ""}>${esc(pr.name)}</option>`).join("")}</select>
         <button type="button" data-action="add-price" data-id="${esc(p.id)}">＋ Preis</button>
         <button type="button" data-action="retry-image" data-id="${esc(p.id)}">Bild suchen</button>
         <button type="button" data-action="manual-image" data-id="${esc(p.id)}">Bild-URL</button>
@@ -168,14 +190,23 @@ $("#categoryForm").addEventListener("submit", e => {
   $("#categoryName").value="";
   save();render();notify("Kategorie hinzugefügt.");
 });
+$("#priorityForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const name=$("#priorityName").value.trim();
+  if (!name) return;
+  if (state.priorities.some(p=>p.name.toLocaleLowerCase("de")===name.toLocaleLowerCase("de"))) return notify("Diese Priorität gibt es bereits.");
+  state.priorities.push({id:id(),name});
+  $("#priorityName").value="";
+  save();render();notify("Priorität hinzugefügt.");
+});
 $("#productForm").addEventListener("submit", e => {
   e.preventDefault();
-  const name=$("#productName").value.trim(),url=$("#productUrl").value.trim(),categoryId=$("#productCategory").value,raw=$("#productPrice").value;
+  const name=$("#productName").value.trim(),url=$("#productUrl").value.trim(),categoryId=$("#productCategory").value,priorityId=$("#productPriority").value,raw=$("#productPrice").value;
   if (!name) return notify("Bitte gib einen Produktnamen ein.");
   if (!validUrl(url)) return notify("Bitte gib eine gültige http://- oder https://-URL ein.");
   const price=priceFromInput(raw);
   if (Number.isNaN(price)) return notify("Bitte gib einen gültigen Preis ein.");
-  const p={id:id(),name,url,categoryId,imageUrl:"",imageStatus:"pending",imageCheckedAt:0,priceHistory:price===null?[]:[{price,date:new Date().toISOString()}]};
+  const p={id:id(),name,url,categoryId,priorityId,imageUrl:"",imageStatus:"pending",imageCheckedAt:0,priceHistory:price===null?[]:[{price,date:new Date().toISOString()}]};
   state.products.unshift(p);state.selectedCategoryId="all";state.selectedProductId=p.id;
   e.target.reset();save();render();notify("Produkt wurde gespeichert. Bildsuche gestartet.");
   window.ProductImages?.search(p, imageUpdate);
@@ -187,6 +218,7 @@ document.addEventListener("click",e=>{
   const b=e.target.closest("[data-action]");if(!b)return;
   const {action,id:targetId}=b.dataset;
   if(action==="filter"){state.selectedCategoryId=targetId;render();return;}
+  if(action==="filter-priority"){state.selectedPriorityId=targetId;render();return;}
   if(action==="select-product"){state.selectedProductId=targetId;renderProducts();return;}
   const p=state.products.find(x=>x.id===targetId);
   if(action==="add-price"&&p){
@@ -220,6 +252,20 @@ document.addEventListener("click",e=>{
     if(!confirm(`„${p.name}“ und den Preisverlauf wirklich löschen?`))return;
     state.products=state.products.filter(x=>x.id!==p.id);if(state.selectedProductId===p.id)state.selectedProductId=state.products[0]?.id||null;save();render();notify("Produkt gelöscht.");return;
   }
+  if(action==="rename-priority"){
+    const priority=state.priorities.find(x=>x.id===targetId);if(!priority)return;
+    const name=prompt("Neue Priorität:",priority.name);if(name===null||!name.trim())return;
+    if(state.priorities.some(x=>x.id!==priority.id&&x.name.toLocaleLowerCase("de")===name.trim().toLocaleLowerCase("de")))return notify("Diese Priorität gibt es bereits.");
+    priority.name=name.trim();save();render();notify("Priorität umbenannt.");return;
+  }
+  if(action==="delete-priority"){
+    const priority=state.priorities.find(x=>x.id===targetId);if(!priority)return;
+    if(!confirm(`Priorität „${priority.name}“ löschen? Die Produkte bleiben in ihren bisherigen Hauptkategorien und erhalten keine Priorität mehr.`))return;
+    state.products.forEach(x=>{if(x.priorityId===priority.id)x.priorityId="";});
+    state.priorities=state.priorities.filter(x=>x.id!==priority.id);
+    if(state.selectedPriorityId===priority.id)state.selectedPriorityId="all";
+    save();render();notify("Priorität gelöscht.");return;
+  }
   if(action==="rename-category"){
     const c=state.categories.find(x=>x.id===targetId);if(!c)return;
     const name=prompt("Neuer Kategoriename:",c.name);if(name===null||!name.trim())return;
@@ -235,8 +281,10 @@ document.addEventListener("click",e=>{
   }
 });
 document.addEventListener("change",e=>{
-  const s=e.target.closest('[data-action="move-product"]');if(!s)return;
-  const p=state.products.find(x=>x.id===s.dataset.id);if(!p)return;p.categoryId=s.value;save();render();notify("Kategorie geändert.");
+  const s=e.target.closest('[data-action="move-product"],[data-action="move-priority"]');if(!s)return;
+  const p=state.products.find(x=>x.id===s.dataset.id);if(!p)return;
+  if(s.dataset.action==="move-product"){p.categoryId=s.value;save();render();notify("Hauptkategorie geändert.");}
+  else {p.priorityId=s.value;save();render();notify("Priorität geändert. Die Hauptkategorie bleibt unverändert.");}
 });
 
 document.addEventListener("error", e => {
@@ -271,7 +319,7 @@ document.addEventListener("error", e => {
 }, true);
 function imageUpdate() { save(); renderProducts(); }
 function exportBackup() {
-  const payload={format:"PreisWächter-Backup",version:1,exportedAt:new Date().toISOString(),data:{categories:state.categories,products:state.products,selectedCategoryId:state.selectedCategoryId,selectedProductId:state.selectedProductId}};
+  const payload={format:"PreisWächter-Backup",version:2,exportedAt:new Date().toISOString(),data:{categories:state.categories,priorities:state.priorities,products:state.products,selectedCategoryId:state.selectedCategoryId,selectedPriorityId:state.selectedPriorityId,selectedProductId:state.selectedProductId}};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
   const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=`preiswaechter-backup-${new Date().toISOString().slice(0,10)}.json`;a.click();URL.revokeObjectURL(url);notify("Backup wurde exportiert.");
 }
@@ -285,9 +333,10 @@ function importBackup(file) {
       if(!confirm("Das aktuelle PreisWächter-Set wird durch das Backup ersetzt. Vorher am besten ein Backup exportieren. Fortfahren?"))return;
       const cleanCategories=data.categories.filter(c=>c&&typeof c.name==="string").map(c=>({id:String(c.id||id()),name:c.name}));
       if(!cleanCategories.length)throw new Error("Keine Kategorien gefunden");
-      const valid=new Set(cleanCategories.map(c=>c.id));
-      const cleanProducts=data.products.filter(p=>p&&typeof p.name==="string"&&typeof p.url==="string").map(p=>({...p,id:String(p.id||id()),categoryId:valid.has(String(p.categoryId))?String(p.categoryId):cleanCategories[0].id,priceHistory:Array.isArray(p.priceHistory)?p.priceHistory:[]}));
-      state.categories.splice(0,state.categories.length,...cleanCategories);state.products.splice(0,state.products.length,...cleanProducts);state.selectedCategoryId="all";state.selectedProductId=cleanProducts[0]?.id||null;save();render();window.ProductImages?.start(state.products,imageUpdate);notify("Backup importiert. Fehlende Bilder werden gesucht.");
+      const cleanPriorities=Array.isArray(data.priorities)?data.priorities.filter(p=>p&&typeof p.name==="string").map(p=>({id:String(p.id||id()),name:p.name})):state.priorities;
+      const valid=new Set(cleanCategories.map(c=>c.id)),validPriorities=new Set(cleanPriorities.map(p=>p.id));
+      const cleanProducts=data.products.filter(p=>p&&typeof p.name==="string"&&typeof p.url==="string").map(p=>({...p,id:String(p.id||id()),categoryId:valid.has(String(p.categoryId))?String(p.categoryId):cleanCategories[0].id,priorityId:validPriorities.has(String(p.priorityId))?String(p.priorityId):"",priceHistory:Array.isArray(p.priceHistory)?p.priceHistory:[]}));
+      state.categories.splice(0,state.categories.length,...cleanCategories);state.priorities.splice(0,state.priorities.length,...cleanPriorities);state.products.splice(0,state.products.length,...cleanProducts);state.selectedCategoryId="all";state.selectedPriorityId="all";state.selectedProductId=cleanProducts[0]?.id||null;save();render();window.ProductImages?.start(state.products,imageUpdate);notify("Backup importiert. Fehlende Bilder werden gesucht.");
     }catch(err){console.error(err);notify("Diese Backup-Datei ist ungültig.");}
   };
   reader.readAsText(file);
