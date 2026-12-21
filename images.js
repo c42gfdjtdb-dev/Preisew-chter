@@ -138,8 +138,9 @@
     });
 
     // Some shops keep gallery URLs in inline scripts or serialized page state.
-    const rawMatches = html.match(/https?:\\?\\/\\?\\/[^"' \t\r\n<>]+?\\.(?:jpg|jpeg|png|webp|avif)(?:\\?[^"' \t\r\n<>]*)?/gi) || [];
-    rawMatches.slice(0, 250).forEach(url => addCandidate(list, url.replace(/\\\//g, "/"), pageUrl, 2));
+    const normalizedHtml = html.replace(/\\\//g, "/");
+    const rawMatches = normalizedHtml.match(/https?:\/\/[^"' \t\r\n<>]+?\.(?:jpg|jpeg|png|webp|avif)(?:\?[^"' \t\r\n<>]*)?/gi) || [];
+    rawMatches.slice(0, 250).forEach(url => addCandidate(list, url, pageUrl, 2));
     return list.sort((a,b) => b.score - a.score).map(x => x.url).slice(0, 100);
   }
 
