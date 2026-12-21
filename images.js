@@ -6,7 +6,7 @@
   const PROXIES = [
     url => "https://api.allorigins.win/raw?url=" + encodeURIComponent(url),
     url => "https://corsproxy.io/?" + encodeURIComponent(url),
-    url => "https://r.jina.ai/http://" + url.replace(/^https?:\\/\\//i, "")
+    url => "https://r.jina.ai/http://" + url.replace(/^https?:\/\//i, "")
   ];
   const SEARCH_ENGINES = [
     query => "https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(query),
@@ -37,17 +37,17 @@
     try {
       const parsed = new URL(candidate);
       if (!["http:", "https:"].includes(parsed.protocol)) return null;
-      if (/\\.svg(?:$|\\?)/i.test(parsed.href)) return null;
+      if (/\.svg(?:$|\?)/i.test(parsed.href)) return null;
       if (/logo|icon|avatar|sprite|placeholder|payment|badge|spinner|favicon/i.test(parsed.pathname)) return null;
-      if (/google\\.com|bing\\.com|gstatic\\.com|microsoft\\.com/i.test(parsed.hostname)) return null;
+      if (/google\.com|bing\.com|gstatic\.com|microsoft\.com/i.test(parsed.hostname)) return null;
       return parsed.href;
     } catch { return null; }
   }
 
   function score(url) {
     let points = 0;
-    if (/product|artikel|pdp|item|media|image|\\/p\\//i.test(url)) points += 4;
-    if (/\\.(?:jpe?g|webp|png|avif)(?:[?#]|$)/i.test(url)) points += 3;
+    if (/product|artikel|pdp|item|media|image|\/p\//i.test(url)) points += 4;
+    if (/\.(?:jpe?g|webp|png|avif)(?:[?#]|$)/i.test(url)) points += 3;
     if (/large|zoom|original|master|800|1000/i.test(url)) points += 2;
     if (/small|thumb|thumbnail|swatch|logo|icon/i.test(url)) points -= 5;
     if (/1x1|pixel|tracking/i.test(url)) points -= 10;
@@ -65,8 +65,8 @@
     };
 
     // Google Images places the original image URL in imgurl= parameters.
-    const decoded = decode(html).replace(/\\\\\\//g, "/").replace(/\\u003d/g, "=").replace(/\\u0026/g, "&");
-    for (const match of decoded.matchAll(/[?&](?:imgurl|mediaurl|murl)=([^&"'<>\\s]+)/gi)) {
+    const decoded = decode(html).replace(/\\\//g, "/").replace(/\u003d/g, "=").replace(/\u0026/g, "&");
+    for (const match of decoded.matchAll(/[?&](?:imgurl|mediaurl|murl)=([^&"'<> \t\r\n]+)/gi)) {
       add(match[1], 24);
     }
 
@@ -88,7 +88,7 @@
     });
 
     // Search pages sometimes embed original image URLs in serialized JSON.
-    const raw = decoded.match(/https?:\\/\\/[^"' \\t\\r\\n<>]+?\\.(?:jpg|jpeg|png|webp|avif)(?:\\?[^"' \\t\\r\\n<>]*)?/gi) || [];
+    const raw = decoded.match(/https?:\/\/[^"' \t\r\n<>]+?\.(?:jpg|jpeg|png|webp|avif)(?:\?[^"' \t\r\n<>]*)?/gi) || [];
     raw.slice(0, 180).forEach(url => add(url, 2));
     return list.sort((a,b) => b.score - a.score).map(x => x.url).slice(0, 100);
   }
