@@ -74,13 +74,13 @@
     const doc = new DOMParser().parseFromString(html, "text/html");
     const list = [];
     const meta = [
-      ['meta[property="og:image"]', 30],
-      ['meta[property="og:image:secure_url"]', 29],
-      ['meta[name="twitter:image"]', 26],
-      ['meta[name="twitter:image:src"]', 25],
+      ['meta[property="og:image"]', 25],
+      ['meta[property="og:image:secure_url"]', 24],
+      ['meta[name="twitter:image"]', 22],
+      ['meta[name="twitter:image:src"]', 21],
       ['meta[itemprop="image"]', 24],
-      ['link[rel="image_src"]', 22],
-      ['meta[property="product:image"]', 22]
+      ['link[rel="image_src"]', 20],
+      ['meta[property="product:image"]', 24]
     ];
     meta.forEach(([selector, weight]) => doc.querySelectorAll(selector).forEach(n =>
       addCandidate(list, n.content || n.href, pageUrl, weight)));
@@ -89,8 +89,10 @@
       try { collectJson(JSON.parse(script.textContent), pageUrl, list); } catch {}
     });
 
+    // Product galleries and lazy-loaded image attributes used by many large shops.
     const selectors = [
-      '[itemprop="image"]', '[data-testid*="product"] img', '[class*="product"] img',
+      '[itemprop="image"]', '[data-testid*="product"] img', '[data-testid*="gallery"] img',
+      '[class*="product"] img', '[class*="gallery"] img', '[class*="carousel"] img',
       '[id*="product"] img', 'main img', 'article img', 'img'
     ];
     const seen = new Set();
@@ -98,28 +100,46 @@
       doc.querySelectorAll(selector).forEach(node => {
         if (seen.has(node)) return;
         seen.add(node);
-        const srcset = node.getAttribute("srcset") || node.getAttribute("data-srcset") || "";
-        const bestSet = srcset.split(",").map(x => x.trim().split(/\s+/))
-          .map(parts => ({ url: parts[0], width: parseInt(parts[1], 10) || 0 }))
-          .sort((a,b) => b.width - a.width)[0]?.url;
-        const raw = node.getAttribute("data-zoom-image") ||
-          node.getAttribute("data-large-image") ||
-          node.getAttribute("data-original") ||
-          node.getAttribute("data-src") ||
-          bestSet ||
-          node.getAttribute("src") ||
-          node.getAttribute("content");
+        const attrs = [
+          "data-zoom-image", "data-large-image", "data-original", "data-full",
+          "data-image", "data-src", "data-lazy-src", "data-original-src",
+          "data-hi-res-src", "src", "content"
+        ];
+        const weight = (index === 0 ? 17 : index <= 2 ? 15 : index <= 5 ? 12 : index <= 7 ? 8 : index === 8 ? 5 : 0);
+        attrs.forEach((attr, attrIndex) => {
+          const value = node.getAttribute(attr);
+          if (value) addCandidate(list, value, pageUrl, weight + (attrIndex < 4 ? 4 : 0));
+        });
+        ["srcset", "data-srcset", "data-lazy-srcset"].forEach(attr => {
+          const srcset = node.getAttribute(attr) || "";
+          srcset.split(",").forEach(entry => {
+            const parts = entry.trim().split(/\s+/);
+            if (parts[0]) {
+              const width = parseInt(parts[1], 10) || 0;
+              addCandidate(list, parts[0], pageUrl, weight + Math.min(12, width / 160));
+            }
+          });
+        });
         const alt = (node.getAttribute("alt") || "").toLowerCase();
-        const weight = (index === 0 ? 13 : index === 1 ? 10 : index === 2 ? 8 : index === 3 ? 7 : index === 4 ? 5 : 0) +
-          (/product|produkt|artikel|shoe|schuh/i.test(alt) ? 5 : 0);
-        addCandidate(list, raw, pageUrl, weight);
+        if (/product|produkt|artikel|shoe|schuh|front|ansicht/i.test(alt)) {
+          const src = node.getAttribute("src") || node.getAttribute("data-src");
+          if (src) addCandidate(list, src, pageUrl, 8);
+        }
       });
     });
 
-    // Manche Shops hinterlegen Bilder nur in HTML-Attributen oder Inline-JSON.
+    // CSS background images often contain the actual product gallery pictures.
+    doc.querySelectorAll("[style*='background']").forEach(node => {
+      const style = node.getAttribute("style") || "";
+      for (const match of style.matchAll(/url\((?:["']?)(.*?)(?:["']?)\)/gi)) {
+        addCandidate(list, match[1], pageUrl, 7);
+      }
+    });
+
+    // Some shops keep gallery URLs in inline scripts or serialized page state.
     const rawMatches = html.match(/https?:\\?\/\\?\/[^"'\\s<>]+?\.(?:jpg|jpeg|png|webp|avif)(?:\?[^"'\\s<>]*)?/gi) || [];
-    rawMatches.slice(0, 100).forEach(url => addCandidate(list, url.replace(/\\\//g, "/"), pageUrl, 1));
-    return list.sort((a,b) => b.score - a.score).map(x => x.url).slice(0, 35);
+    rawMatches.slice(0, 250).forEach(url => addCandidate(list, url.replace(/\\\//g, "/"), pageUrl, 2));
+    return list.sort((a,b) => b.score - a.score).map(x => x.url).slice(0, 100);
   }
 
   async function fetchText(url, proxyBuilder) {
@@ -138,39 +158,59 @@
     } finally { clearTimeout(timeout); }
   }
 
-  function imageLoads(url) {
+  function inspectImage(url) {
     return new Promise(resolve => {
       const img = new Image();
       let done = false;
-      const finish = ok => { if (done) return; done = true; clearTimeout(timer); img.onload = img.onerror = null; resolve(ok); };
-      const timer = setTimeout(() => finish(false), IMAGE_TIMEOUT);
+      const finish = result => { if (done) return; done = true; clearTimeout(timer); img.onload = img.onerror = null; resolve(result); };
+      const timer = setTimeout(() => finish(null), IMAGE_TIMEOUT);
       img.referrerPolicy = "no-referrer";
-      img.onload = () => finish(img.naturalWidth > 40 && img.naturalHeight > 40);
-      img.onerror = () => finish(false);
+      img.onload = () => finish(img.naturalWidth > 80 && img.naturalHeight > 80
+        ? { width: img.naturalWidth, height: img.naturalHeight } : null);
+      img.onerror = () => finish(null);
       img.src = url;
     });
   }
 
   async function lookup(product) {
-    let lastError = null;
     const candidates = [];
+    const failures = [];
+    // Read every independent page representation; do not stop after the first few images.
     for (const proxy of PROXIES) {
       try {
         const html = await fetchText(product.url, proxy);
         extractImages(html, product.url).forEach(url => {
           if (!candidates.includes(url)) candidates.push(url);
         });
-        // Sobald valide Produktbilder gefunden wurden, trotzdem zuerst alle Kandidaten testen.
-        if (candidates.length >= 12) break;
-      } catch (error) { lastError = error; }
+      } catch (error) { failures.push(error); }
     }
 
-    for (const candidate of candidates.slice(0, 25)) {
-      if (await imageLoads(candidate)) return candidate;
+    if (!candidates.length) {
+      throw new Error(failures.length
+        ? "Produktseite konnte über die verfügbaren Abrufwege nicht gelesen werden."
+        : "Auf der Produktseite wurden keine Bildadressen gefunden.");
     }
-    throw new Error(candidates.length
-      ? "Bilder gefunden, aber die Bildserver blockieren den Abruf."
-      : (lastError ? "Produktseite konnte nicht gelesen werden: " + lastError.message : "Auf der Produktseite wurden keine Bilder gefunden."));
+
+    // Test a broad set and rank by resolution plus product-image signals instead of
+    // accepting whichever URL happens to load first.
+    const tested = await Promise.all(candidates.slice(0, 70).map(async url => {
+      const info = await inspectImage(url);
+      if (!info) return null;
+      const pixels = info.width * info.height;
+      const ratio = info.width / info.height;
+      let quality = score(url);
+      quality += Math.min(12, Math.log10(Math.max(1, pixels)) * 2);
+      if (pixels >= 300000) quality += 5;
+      if (pixels >= 900000) quality += 4;
+      if (ratio > 0.55 && ratio < 1.8) quality += 3;
+      if (ratio > 3 || ratio < 0.25) quality -= 8;
+      if (info.width < 180 || info.height < 180) quality -= 8;
+      if (/logo|icon|avatar|sprite|placeholder|payment|badge|spinner|banner/i.test(url)) quality -= 30;
+      return { url, quality, pixels };
+    }));
+    const ranked = tested.filter(Boolean).sort((a,b) => b.quality - a.quality || b.pixels - a.pixels);
+    if (ranked.length) return ranked[0].url;
+    throw new Error("Die Produktseite wurde durchsucht, aber keines der gefundenen Bilder ließ sich laden.");
   }
 
   function update(product, patch) {
