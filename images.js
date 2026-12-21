@@ -12,7 +12,8 @@
   const MAX_PARALLEL = 2;
   const REQUEST_TIMEOUT = 16000;
   const IMAGE_TIMEOUT = 9000;
-  const RETRY_AFTER = 24 * 60 * 60 * 1000;
+  const RETRY_AFTER_SUCCESS = 24 * 60 * 60 * 1000;
+  const RETRY_AFTER_FAILURE = 10 * 60 * 1000;
   const queue = [];
   const queued = new Set();
   let active = 0;
@@ -137,7 +138,7 @@
     });
 
     // Some shops keep gallery URLs in inline scripts or serialized page state.
-    const rawMatches = html.match(/https?:\\?\/\\?\/[^"'\\s<>]+?\.(?:jpg|jpeg|png|webp|avif)(?:\?[^"'\\s<>]*)?/gi) || [];
+    const rawMatches = html.match(/https?:\\?\\/\\?\\/[^"' \t\r\n<>]+?\\.(?:jpg|jpeg|png|webp|avif)(?:\\?[^"' \t\r\n<>]*)?/gi) || [];
     rawMatches.slice(0, 250).forEach(url => addCandidate(list, url.replace(/\\\//g, "/"), pageUrl, 2));
     return list.sort((a,b) => b.score - a.score).map(x => x.url).slice(0, 100);
   }
@@ -193,22 +194,27 @@
 
     // Test a broad set and rank by resolution plus product-image signals instead of
     // accepting whichever URL happens to load first.
-    const tested = await Promise.all(candidates.slice(0, 70).map(async url => {
-      const info = await inspectImage(url);
-      if (!info) return null;
-      const pixels = info.width * info.height;
-      const ratio = info.width / info.height;
-      let quality = score(url);
-      quality += Math.min(12, Math.log10(Math.max(1, pixels)) * 2);
-      if (pixels >= 300000) quality += 5;
-      if (pixels >= 900000) quality += 4;
-      if (ratio > 0.55 && ratio < 1.8) quality += 3;
-      if (ratio > 3 || ratio < 0.25) quality -= 8;
-      if (info.width < 180 || info.height < 180) quality -= 8;
-      if (/logo|icon|avatar|sprite|placeholder|payment|badge|spinner|banner/i.test(url)) quality -= 30;
-      return { url, quality, pixels };
-    }));
-    const ranked = tested.filter(Boolean).sort((a,b) => b.quality - a.quality || b.pixels - a.pixels);
+    const tested = [];
+    const pool = candidates.slice(0, 70);
+    for (let offset = 0; offset < pool.length; offset += 8) {
+      const batch = await Promise.all(pool.slice(offset, offset + 8).map(async url => {
+        const info = await inspectImage(url);
+        if (!info) return null;
+        const pixels = info.width * info.height;
+        const ratio = info.width / info.height;
+        let quality = score(url);
+        quality += Math.min(12, Math.log10(Math.max(1, pixels)) * 2);
+        if (pixels >= 300000) quality += 5;
+        if (pixels >= 900000) quality += 4;
+        if (ratio > 0.55 && ratio < 1.8) quality += 3;
+        if (ratio > 3 || ratio < 0.25) quality -= 8;
+        if (info.width < 180 || info.height < 180) quality -= 8;
+        if (/logo|icon|avatar|sprite|placeholder|payment|badge|spinner|banner/i.test(url)) quality -= 30;
+        return { url, quality, pixels };
+      }));
+      tested.push(...batch.filter(Boolean));
+    }
+    const ranked = tested.sort((a,b) => b.quality - a.quality || b.pixels - a.pixels);
     if (ranked.length) return ranked[0].url;
     throw new Error("Die Produktseite wurde durchsucht, aber keines der gefundenen Bilder ließ sich laden.");
   }
@@ -221,7 +227,10 @@
   function enqueue(product, force = false) {
     if (!product || !product.id || !product.url || queued.has(product.id)) return;
     if (!force && product.imageUrl) return;
-    if (!force && product.imageCheckedAt && Date.now() - product.imageCheckedAt < RETRY_AFTER) return;
+    if (!force && product.imageCheckedAt) {
+      const retryDelay = product.imageStatus === "not-found" ? RETRY_AFTER_FAILURE : RETRY_AFTER_SUCCESS;
+      if (Date.now() - product.imageCheckedAt < retryDelay) return;
+    }
     queued.add(product.id);
     queue.push({ product });
     processQueue();
