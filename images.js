@@ -39,7 +39,7 @@
       if (!["http:", "https:"].includes(parsed.protocol)) return null;
       if (/\.svg(?:$|\?)/i.test(parsed.href)) return null;
       if (/logo|icon|avatar|sprite|placeholder|payment|badge|spinner|favicon/i.test(parsed.pathname)) return null;
-      if (/google\.com|bing\.com|gstatic\.com|microsoft\.com/i.test(parsed.hostname)) return null;
+      if (/google\.com|bing\.com|microsoft\.com/i.test(parsed.hostname)) return null;
       return parsed.href;
     } catch { return null; }
   }
