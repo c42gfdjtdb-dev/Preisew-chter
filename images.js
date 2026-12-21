@@ -54,14 +54,32 @@
     return points;
   }
 
-  function extractCandidates(html) {
+  function searchTerms(name) {
+    return String(name || "").toLocaleLowerCase("de")
+      .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+      .split(/[^a-z0-9]+/).filter(word => word.length >= 3 &&
+        !["und","oder","mit","für","the","and","produkt","artikel","neu","set"].includes(word));
+  }
+
+  function extractCandidates(html, productName) {
+    const terms = searchTerms(productName);
+    const relevance = text => {
+      const normalized = String(text || "").toLocaleLowerCase("de")
+        .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "");
+      const matches = terms.filter(term => normalized.includes(term));
+      return matches.length;
+    };
     const list = [];
     const seen = new Set();
-    const add = (value, weight = 0) => {
+    const add = (value, weight = 0, context = "") => {
       const url = validImage(value);
       if (!url || seen.has(url)) return;
+      const matched = relevance(context + " " + url);
+      // Do not accept anonymous image URLs: a result must carry product-name
+      // evidence in its title, alt text, nearby text, or filename.
+      if (terms.length && matched === 0) return;
       seen.add(url);
-      list.push({ url, score: weight + score(url) });
+      list.push({ url, score: weight + score(url) + matched * 14 });
     };
 
     // Google Images places the original image URL in imgurl= parameters.
@@ -73,8 +91,12 @@
     const doc = new DOMParser().parseFromString(html, "text/html");
     doc.querySelectorAll("img").forEach(img => {
       const alt = (img.getAttribute("alt") || "").toLowerCase();
-      const weight = /product|produkt|artikel/i.test(alt) ? 8 : 0;
-      ["data-src","data-iurl","data-original","data-lazy-src","src"].forEach((attr, i) => add(img.getAttribute(attr), weight + (i < 2 ? 3 : 0)));
+      const nearby = img.parentElement?.parentElement?.textContent || img.parentElement?.textContent || "";
+      const context = [alt, img.getAttribute("title"), img.getAttribute("aria-label"), nearby.slice(0, 500)].join(" ");
+      const matched = relevance(context);
+      const weight = matched ? 10 + matched * 14 : 0;
+      ["data-src","data-iurl","data-original","data-lazy-src","src"].forEach((attr, i) =>
+        add(img.getAttribute(attr), weight + (i < 2 ? 3 : 0), context));
     });
     doc.querySelectorAll("a[href]").forEach(a => {
       const href = decode(a.getAttribute("href") || "");
@@ -82,14 +104,15 @@
         const u = new URL(href, "https://www.google.com");
         for (const key of ["imgurl","mediaurl","murl"]) {
           const value = u.searchParams.get(key);
-          if (value) add(value, 24);
+          if (value) add(value, 24, a.textContent + " " + a.getAttribute("aria-label") + " " + a.getAttribute("title"));
         }
       } catch {}
     });
 
     // Search pages sometimes embed original image URLs in serialized JSON.
     const raw = decoded.match(/https?:\/\/[^"' \t\r\n<>]+?\.(?:jpg|jpeg|png|webp|avif)(?:\?[^"' \t\r\n<>]*)?/gi) || [];
-    raw.slice(0, 180).forEach(url => add(url, 2));
+    // URLs without matching result text are intentionally not trusted.
+    raw.slice(0, 180).forEach(url => add(url, 2, ""));
     return list.sort((a,b) => b.score - a.score).map(x => x.url).slice(0, 100);
   }
 
@@ -135,7 +158,7 @@
       for (const proxy of PROXIES) {
         try {
           const html = await fetchText(searchUrl, proxy);
-          extractCandidates(html).forEach(url => {
+          extractCandidates(html, product.name).forEach(url => {
             if (!candidates.includes(url)) candidates.push(url);
           });
           found = true;
