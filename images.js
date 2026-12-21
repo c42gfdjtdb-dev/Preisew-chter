@@ -56,7 +56,7 @@
 
   function searchTerms(name) {
     return String(name || "").toLocaleLowerCase("de")
-      .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
       .split(/[^a-z0-9]+/).filter(word => word.length >= 3 &&
         !["und","oder","mit","für","the","and","produkt","artikel","neu","set"].includes(word));
   }
@@ -65,7 +65,7 @@
     const terms = searchTerms(productName);
     const relevance = text => {
       const normalized = String(text || "").toLocaleLowerCase("de")
-        .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "");
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
       const matches = terms.filter(term => normalized.includes(term));
       return matches.length;
     };
